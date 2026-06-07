@@ -28,7 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\emailServices\emailServices.csproj" />
+    <ProjectReference Include="..\..\src\emailServices\emailServices.csproj" />
   </ItemGroup>
 
 </Project>

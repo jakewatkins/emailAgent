@@ -389,3 +389,4 @@ src/Api/Hermes.Api/Templates/
 /src/API/Hermes.Api/appsettings.json
 
 **/Properties/
+tools/emailClassifier/.venv/

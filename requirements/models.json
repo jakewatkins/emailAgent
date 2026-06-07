@@ -1,0 +1,17 @@
+{
+    "object": "list",
+    "data": [
+        {
+            "id": "Qwen3.6-35B-A3B-UD-MLX-4bit",
+            "object": "model",
+            "created": 1780780889,
+            "owned_by": "omlx"
+        },
+        {
+            "id": "gemma-4-26b-a4b-it-UD-MLX-4bit",
+            "object": "model",
+            "created": 1780780889,
+            "owned_by": "omlx"
+        }
+    ]
+}
