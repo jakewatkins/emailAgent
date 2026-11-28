@@ -26,8 +26,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\EmailServices.Api\EmailServices.Api.csproj" />
-    <ProjectReference Include="..\emailServices\emailServices.csproj" />
+    <ProjectReference Include="..\..\src\EmailServices.Api\EmailServices.Api.csproj" />
+    <ProjectReference Include="..\..\src\emailServices\emailServices.csproj" />
   </ItemGroup>
 
 </Project>

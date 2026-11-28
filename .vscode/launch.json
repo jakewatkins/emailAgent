@@ -82,6 +82,54 @@
             },
             "justMyCode": false,
             "suppressJITOptimizations": true
+        },
+        {
+            "name": "Debug mailboxCleaner",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build-mailboxcleaner",
+            "program": "${workspaceFolder}/mailboxCleaner/bin/Debug/net9.0/mailboxCleaner.dll",
+            "args": [
+                "/Users/jakewatkins/temp/jakewguerillaprogrammercom-20260527123204.json"
+            ],
+            "cwd": "${workspaceFolder}/mailboxCleaner",
+            "console": "integratedTerminal",
+            "stopAtEntry": false,
+            "env": {
+                "DOTNET_ENVIRONMENT": "Development"
+            },
+            "logging": {
+                "moduleLoad": false
+            },
+            "justMyCode": false,
+            "suppressJITOptimizations": true
+        },
+        {
+            "name": "Debug mailboxCleaner (Stop at Entry)",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build-mailboxcleaner",
+            "program": "${workspaceFolder}/mailboxCleaner/bin/Debug/net9.0/mailboxCleaner.dll",
+            "args": [
+                "/Users/jakewatkins/temp/jakewguerillaprogrammercom-20260829081108.json"
+            ],
+            "cwd": "${workspaceFolder}/mailboxCleaner",
+            "console": "integratedTerminal",
+            "stopAtEntry": true,
+            "env": {
+                "DOTNET_ENVIRONMENT": "Development"
+            },
+            "logging": {
+                "moduleLoad": false
+            },
+            "justMyCode": false,
+            "suppressJITOptimizations": true
+        },
+        {
+            "name": "Attach to mailboxCleaner",
+            "type": "coreclr",
+            "request": "attach",
+            "processId": "${command:pickProcess}"
         }
     ]
 }
