@@ -128,7 +128,17 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
 3. **Update the mocks** in `RetrieveAndDeleteIntegrationTests` and `CreateFolderAndMoveIntegrationTests`: `.ReturnsAsync(EmailOperationResult.Ok())`.
 - **Verify:** builds; offline green.
 
-## Step 6: API logging (R4). Endpoint mapping already done in Step 5
+## Step 6: API logging (R4): DONE
+
+- **Logger factory:** removed the `AddSingleton<ILoggerFactory, LoggerFactory>()` override. A test proved the factory wasn't Serilog's before the fix.
+- **Configuration:** `UseSerilog(... ReadFrom.Configuration ..., preserveStaticLogger: true)`.
+  - `preserveStaticLogger` stops in-process test hosts from sharing the static `Log.Logger` and writing into each other's sinks.
+- **Sinks moved to `appsettings.json`:** JSON console, plus a JSON file at `/logs/emailapi.log`. The file used to be plain text.
+  - `appsettings.Development.json` is gitignored (local only). It sets `logs/emailapi.log`.
+  - `deploy/docker-compose.yml` (Development) pins the path back to `/logs/emailapi.log` with an environment variable.
+- **Levels:** the configured levels now apply (Development: Debug; Production: Information with Microsoft/System at Warning). Before, the code forced Information.
+- **Tests:** offline 98, green on 3 consecutive runs. `LoggingConfigurationTests` checks the factory type, the file sink from configuration, JSON lines, and exactly one app-level warning per failure.
+- **Manual check:** Development run, `DELETE service=Bogus` returns 400 with a detail; the local file has a single JSON warning.
 
 1. **Write tests first**, in `Integration/ErrorResponseIntegrationTests.cs` (mocked service):
    - A theory over each error code, for delete, move and create folder: response status equals the code, and `detail` equals the message.

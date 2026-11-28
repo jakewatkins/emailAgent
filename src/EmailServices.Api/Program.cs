@@ -1,15 +1,15 @@
 using EmailServices.Api.Services;
 using EmailServices.Api.DTOs;
 using Serilog;
-using Serilog.Formatting.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Configure Serilog for structured logging
+// Serilog sinks and levels come from the "Serilog" configuration section, so destinations
+// (files, New Relic, ...) can be changed without code changes.
+// preserveStaticLogger: each host gets its own logger instead of sharing the static Log.Logger
+// (which makes parallel in-process test hosts write into each other's sinks).
 builder.Host.UseSerilog((context, config) =>
-    config.WriteTo.Console(new JsonFormatter())
-          .WriteTo.File("/logs/emailapi.log", rollingInterval: RollingInterval.Day)
-          .MinimumLevel.Information());
+    config.ReadFrom.Configuration(context.Configuration), preserveStaticLogger: true);
 
 // Add services
 builder.Services.AddEndpointsApiExplorer();
@@ -21,7 +21,6 @@ builder.Services.AddHealthChecks();
 
 // Register application services
 builder.Services.AddScoped<IEmailOperationsService, EmailOperationsService>();
-builder.Services.AddSingleton<ILoggerFactory, LoggerFactory>();
 
 var app = builder.Build();
 

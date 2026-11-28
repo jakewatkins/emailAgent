@@ -21,6 +21,8 @@ services:
       - Logging__LogLevel__Default=Information
       - Logging__LogLevel__EmailServices.Api=Debug
       - Logging__LogLevel__EmailAgent=Debug
+      # Development config logs to a local relative path; in the container keep logs on the mounted volume.
+      - Serilog__WriteTo__File__Args__path=/logs/emailapi.log
     volumes:
       # Mount configuration for development
       - ./settings.json:/app/settings.json:ro
