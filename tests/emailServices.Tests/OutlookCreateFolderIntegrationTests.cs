@@ -31,7 +31,7 @@ namespace emailServices.Tests
 
             var agentConfig = new AgentConfiguration(_configuration);
             var logger = _loggerFactory.CreateLogger<OutlookService>();
-            _outlookService = new OutlookService(agentConfig, keyVaultService, logger, "test@outlook.com");
+            _outlookService = new OutlookService(agentConfig, keyVaultService, logger, "RunsInCirclesScreaming@msn.com");
         }
 
         [Fact]

@@ -62,6 +62,7 @@ public class EmailOperationsServiceTests
     }
 
     [Theory]
+    [Trait("Category", "Live")] // reaches Key Vault / MSAL; fake account triggers interactive sign-in (rewrite in plan Step 5)
     [InlineData("gmail")]
     [InlineData("GMAIL")]
     [InlineData("Gmail")]

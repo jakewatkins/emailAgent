@@ -1,0 +1,138 @@
+# API Update: Implementation Plan
+
+Implements [api-update.md](api-update.md). Each step ends at a green checkpoint: the solution builds, and all offline tests pass. Stop at each checkpoint so you can review the diff and commit.
+
+## Conventions for every step
+
+- **Write tests first** for new behavior. Confirm they fail for the right reason, then implement.
+- **Always pass absolute `/Volumes/Storage/...` paths to `dotnet`.** The shell's `$PWD` is the `/Users/jakewatkins/source` symlink, and relative paths resolved through it leave projects identified under two different paths. NuGet then silently drops the project references (missing DLLs at test time), and parallel builds fight over file locks. With absolute paths, `-m:1` isn't needed.
+- **Build:** `dotnet build /Volumes/Storage/jakewatkins/source/projects/emailAgent/src/emailAgent.sln`.
+- **Offline tests:** `dotnet test <abs>/src/emailAgent.sln --filter "Category!=Live"`.
+- **Live tests:** `dotnet test <abs>/tests/emailServices.Tests/emailServices.Tests.csproj` (and `--filter "Category=Live"` for the API's live tests once the API is running). The test accounts' mail is expendable, so Claude runs these at each checkpoint that touches a provider.
+- **Baseline (2026-11-28, before any upgrade):**
+  - The solution builds.
+  - **Offline:** `EmailServices.Api.Tests` passes 22/22. The 6-case valid-service-names theory was retagged `Live`: it reached Key Vault and MSAL, and its fake account triggered an interactive sign-in.
+  - **Live:** `emailServices.Tests` passes 6/9. The 3 `OutlookServiceTests` failures already existed: the tests pass the display name `"Recruiters"` where Graph needs a folder ID, so Graph returns "Id is malformed".
+  - Live classes now run serially (`AssemblyInfo.cs`), because the delete and move tests both used the first inbox email.
+
+## Step 0: Dependency upgrades and .NET 10 (R8): DONE 2026-11-28
+
+- **Upgrades:** packages upgraded and projects retargeted to net10.0, as recorded in R8. The live Outlook `Recruiters` tests were fixed: each test now creates its own folder and moves one inbox email into it, because Graph addresses custom folders by ID, not name.
+- **Results:**
+  - **Build:** solution builds with 0 errors. Warnings are only the existing NU1701 ones.
+  - **Offline:** 22/22.
+  - **Live:** 9/9, up from the 6/9 baseline.
+  - **API publish:** Release publish (the Dockerfile's publish step) succeeds on net10.0.
+- **Deferred to Step 8:** building the Docker image, because the Docker daemon wasn't running.
+
+## Step 1: Make the offline test run safe
+
+- Add `[Trait("Category", "Live")]` to every test class in `tests/emailServices.Tests`. All five files are live today.
+- Point the Outlook test that uses `test@outlook.com` at `RunsInCirclesScreaming@msn.com`.
+- **Verify:**
+  - `dotnet test src/emailAgent.sln -m:1 --filter "Category!=Live" --list-tests` shows no `emailServices.Tests` tests.
+  - The offline run still passes 28/28.
+
+## Step 2: Result entity, error codes and mapper (library) (R1, R2)
+
+1. **Write tests first**, in `tests/emailServices.Tests/Unit/EmailOperationErrorMapperTests.cs`:
+   - One case per R2 row, using constructed exceptions:
+     - `GoogleApiException` with 400/401/403/404/429/500/503.
+     - Gmail 403 with reason `rateLimitExceeded`.
+     - `ODataError` with each status.
+     - `TokenResponseException`, `MsalUiRequiredException`, `HttpRequestException`, `TaskCanceledException` and a plain `Exception`.
+   - `Ok()` / `Fail()` factory behavior.
+2. **Implement:** add `EmailOperationResult`, `EmailOperationErrorCodes` and `EmailOperationErrorMapper` in `src/emailServices/Entities/`.
+   - The mapper returns `(int code, string message)` from an exception.
+   - Callers add the operation context to the message.
+- **Verify:** the new mapper tests pass, and the offline run is green.
+
+## Step 3: `GmailService` delete/move return results (R3, R4)
+
+1. **Write tests first**, in `tests/emailServices.Tests/Unit/GmailServiceValidationTests.cs`, using in-memory config with a dummy `keyvaultName`:
+   - Delete with wrong service type → `InvalidRequest`.
+   - Delete with empty ID → `InvalidRequest`.
+   - Delete with null email → throws `ArgumentNullException`.
+   - Move with empty ID or empty folder → `InvalidRequest`.
+2. **Implement:**
+   - Change both signatures to return `Task<EmailOperationResult>`.
+   - Replace the catches with one catch that calls the mapper.
+   - Return `NotFound` when the label isn't found.
+   - Log once per failure using R4's structured properties and levels.
+3. **Update the live tests** in `GmailDeleteIntegrationTests` and `GmailCreateFolderIntegrationTests` to assert `result.Success`, then add:
+   - Delete the same email twice → the second call returns `NotFound`.
+   - Move to a non-existent label → `NotFound`.
+- **Compile note:** the API calls these methods, so `EmailOperationsService`'s private helpers must also change from `bool` to `EmailOperationResult` in this step. The public interface changes in Step 5.
+- **Verify:** builds; offline green; live Gmail tests pass (`--filter "FullyQualifiedName~Gmail"`).
+
+## Step 4: `OutlookService` delete/move return results (R3, R4)
+
+1. **Implement:** the same changes as Step 3.
+   - Remove the dead `catch (ServiceException)`; `ODataError` goes through the mapper.
+   - There are no offline validation tests: `AgentConfiguration` loads Key Vault secrets in its constructor. The mapper tests (Step 2) cover the error translation.
+2. **Update the live tests** in `OutlookDeleteIntegrationTests` and `OutlookCreateFolderIntegrationTests`, then add:
+   - Delete twice → `NotFound`.
+   - Move to a non-existent folder → `NotFound`.
+- **Watch for:** Graph may return a different status for a re-deleted message, because ids can change when a message moves to Deleted Items. If the live run shows that, we adjust the mapping or the test together. We don't guess.
+- **Verify:** builds; offline green; live Outlook tests pass.
+
+## Step 5: `EmailOperationsService` and interface (R5)
+
+1. **Rewrite the tests first** in `Unit/EmailOperationsServiceTests.cs`:
+   - Invalid service on delete or move returns `InvalidRequest` (no throw).
+   - `OWA` returns `InvalidRequest`.
+   - The existing valid-service-names theory is kept, asserting the result isn't `InvalidRequest`. It stays slow; see open question 3.
+2. **Implement:**
+   - Change both interface methods to return `Task<EmailOperationResult>`.
+   - Remove the rethrowing try/catch from delete/move.
+   - Log one outcome line.
+3. **Update the mocks** in `RetrieveAndDeleteIntegrationTests` and `CreateFolderAndMoveIntegrationTests`: `.ReturnsAsync(EmailOperationResult.Ok())`.
+- **Verify:** builds; offline green.
+
+## Step 6: API endpoints and logger fix (R4, R5)
+
+1. **Write tests first**, in `Integration/ErrorResponseIntegrationTests.cs` (mocked service):
+   - A theory over each error code, for both delete and move: response status equals the code, and `detail` equals the message.
+   - Success bodies are unchanged.
+   - In `ApiIntegrationTests`: invalid service on delete returns 400 (replaces the 500 expectation).
+   - A logging test: resolve `ILoggerFactory` from the `WebApplicationFactory` services and assert it's Serilog's factory.
+2. **Implement:**
+   - Map failed results to `Results.Problem(statusCode: result.ErrorCode, detail: result.ErrorMessage, title: ...)`.
+   - Remove the `AddSingleton<ILoggerFactory, LoggerFactory>()` line.
+   - Switch Serilog to `ReadFrom.Configuration`. Move the current sinks into `appsettings.json`, and add `appsettings.Development.json` with a local file sink.
+- **Verify:**
+  - Offline green.
+  - Manual: run the API locally and send `DELETE` with `service=Bogus`. The response is 400 with a `detail`, and the console shows a single JSON log entry.
+
+## Step 7: mailboxCleaner (R6)
+
+1. Create `tests/mailboxCleaner.Tests` (xunit, matching the other test projects) and add it to `src/emailAgent.sln`.
+2. **Write tests first**, using a fake `HttpMessageHandler` that counts calls. Use a zero-delay retry option in tests to keep them fast:
+   - 200 → success.
+   - 404 → success.
+   - 400/401/403 → fail after 1 call.
+   - 429/500/502 → retried 4 times total, then fail with the detail.
+   - `HttpRequestException` → retried.
+   - ProblemDetails `detail` is captured.
+   - `AuditFile`: records round-trip with `errorCode`/`errorMessage`, and an old-format file loads.
+3. **Implement:**
+   - The client returns a local result record.
+   - The retry predicate adds 429.
+   - Parse the ProblemDetails body.
+   - Add the `AuditRecord` fields.
+   - `Program.cs` records the error details.
+   - If the retry delay can't be injected, make it a constructor parameter that defaults to the current 1s.
+- **Verify:** builds; offline green, including the new project.
+
+## Step 8: Live verification (with you)
+
+1. **Live library tests:** the full `emailServices.Tests` suite.
+2. **Deploy** the API to the dev container, then run `LiveApiEndToEndTests` with the new case: deleting a non-existent ID returns 404 with a `detail`.
+3. **mailboxCleaner:** run it against a small file containing one valid ID and one bogus ID. Confirm the audit file shows `errorCode`/`errorMessage` for the bogus one, and the API log shows one JSON entry for it.
+4. Confirm the API and mailboxCleaner pick their log sinks up from configuration only, so New Relic can be added later without code changes.
+- **Done when:** all acceptance criteria in `api-update.md` are met.
+
+## Risks
+
+- **Constructing SDK exceptions in tests:** `ODataError` and `GoogleApiException` have settable status properties, so this should work. If one can't be constructed, the mapper takes the status code as a separate overload, and we test that instead.
+- **Live-test data:** the delete tests consume real inbox emails, as they do today. Make sure the test accounts have expendable mail.

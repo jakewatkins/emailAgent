@@ -7,11 +7,12 @@ using Xunit;
 
 namespace emailServices.Tests
 {
-    public class OutlookServiceTests : IDisposable
+    public class OutlookServiceTests : IAsyncLifetime, IDisposable
     {
         private readonly IConfiguration _configuration;
         private readonly ILoggerFactory _loggerFactory;
         private readonly OutlookService _outlookService;
+        private EmailFolder _recruitersFolder = null!;
 
         public OutlookServiceTests()
         {
@@ -35,25 +36,43 @@ namespace emailServices.Tests
             // Initialize OutlookService with test email address
             var agentConfig = new AgentConfiguration(_configuration);
             var logger = _loggerFactory.CreateLogger<OutlookService>();
-            var testEmailAddress = "test@outlook.com";
+            var testEmailAddress = "RunsInCirclesScreaming@msn.com";
             _outlookService = new OutlookService(agentConfig, keyVaultService, logger, testEmailAddress);
         }
+
+        /// <summary>
+        /// Custom Outlook folders are addressed by Graph folder ID, not display name, so each test
+        /// creates its own uniquely named folder and moves one inbox email into it.
+        /// </summary>
+        public async Task InitializeAsync()
+        {
+            var folderName = $"Recruiters-{Guid.NewGuid():N}";
+            var created = await _outlookService.CreateFolder(folderName);
+            Assert.True(created.Success, $"Test setup: CreateFolder failed: {created.Message}");
+
+            var inbox = await _outlookService.GetEmail(new GetEmailRequest
+            {
+                NumberOfEmails = 1,
+                Folder = EmailFolder.CreateInboxFolder(EmailService.Outlook)
+            });
+            Assert.True(inbox.Success && inbox.Emails?.Count > 0, $"Test setup: no inbox email to move: {inbox.Message}");
+
+            var moved = await _outlookService.MoveEmailToFolder(inbox.Emails![0].Id, created.ServiceSpecificId!);
+            Assert.True(moved, "Test setup: MoveEmailToFolder failed");
+
+            _recruitersFolder = new EmailFolder(folderName, FolderType.Custom, EmailService.Outlook, created.ServiceSpecificId);
+        }
+
+        public Task DisposeAsync() => Task.CompletedTask;
 
         [Fact]
         public async Task GetEmail_FromRecruitersFolder_ShouldReturnEmails()
         {
             // Arrange
-            var recruitersFolder = new EmailFolder(
-                "Recruiters",
-                FolderType.Custom,
-                EmailService.Outlook,
-                "Recruiters"  // Service-specific folder name
-            );
-
             var request = new GetEmailRequest
             {
                 NumberOfEmails = 10,
-                Folder = recruitersFolder
+                Folder = _recruitersFolder
             };
 
             // Act
@@ -80,17 +99,10 @@ namespace emailServices.Tests
         {
             // Arrange
             const int requestedCount = 5;
-            var recruitersFolder = new EmailFolder(
-                "Recruiters",
-                FolderType.Custom,
-                EmailService.Outlook,
-                "Recruiters"
-            );
-
             var request = new GetEmailRequest
             {
                 NumberOfEmails = requestedCount,
-                Folder = recruitersFolder
+                Folder = _recruitersFolder
             };
 
             // Act
@@ -107,17 +119,10 @@ namespace emailServices.Tests
         public async Task GetEmail_FromRecruitersFolder_ShouldHaveRequiredProperties()
         {
             // Arrange
-            var recruitersFolder = new EmailFolder(
-                "Recruiters",
-                FolderType.Custom,
-                EmailService.Outlook,
-                "Recruiters"
-            );
-
             var request = new GetEmailRequest
             {
                 NumberOfEmails = 1,
-                Folder = recruitersFolder
+                Folder = _recruitersFolder
             };
 
             // Act

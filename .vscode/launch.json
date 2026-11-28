@@ -6,7 +6,7 @@
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-emailagent",
-            "program": "${workspaceFolder}/EmailAgent/bin/Debug/net9.0/EmailAgent.dll",
+            "program": "${workspaceFolder}/EmailAgent/bin/Debug/net10.0/EmailAgent.dll",
             "args": [],
             "cwd": "${workspaceFolder}/EmailAgent",
             "console": "integratedTerminal",
@@ -25,7 +25,7 @@
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-emailagent",
-            "program": "${workspaceFolder}/EmailAgent/bin/Debug/net9.0/EmailAgent.dll",
+            "program": "${workspaceFolder}/EmailAgent/bin/Debug/net10.0/EmailAgent.dll",
             "args": [],
             "cwd": "${workspaceFolder}/EmailAgent",
             "console": "integratedTerminal",
@@ -50,7 +50,7 @@
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-emailprocessor",
-            "program": "${workspaceFolder}/emailProcessor/bin/Debug/net9.0/EmailProcessor.dll",
+            "program": "${workspaceFolder}/emailProcessor/bin/Debug/net10.0/EmailProcessor.dll",
             "args": [],
             "cwd": "${workspaceFolder}/emailProcessor",
             "console": "integratedTerminal",
@@ -69,7 +69,7 @@
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-emailprocessor",
-            "program": "${workspaceFolder}/emailProcessor/bin/Debug/net9.0/EmailProcessor.dll",
+            "program": "${workspaceFolder}/emailProcessor/bin/Debug/net10.0/EmailProcessor.dll",
             "args": [],
             "cwd": "${workspaceFolder}/emailProcessor",
             "console": "integratedTerminal",
@@ -88,7 +88,7 @@
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-mailboxcleaner",
-            "program": "${workspaceFolder}/mailboxCleaner/bin/Debug/net9.0/mailboxCleaner.dll",
+            "program": "${workspaceFolder}/mailboxCleaner/bin/Debug/net10.0/mailboxCleaner.dll",
             "args": [
                 "/Users/jakewatkins/temp/jakewguerillaprogrammercom-20260527123204.json"
             ],
@@ -109,7 +109,7 @@
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build-mailboxcleaner",
-            "program": "${workspaceFolder}/mailboxCleaner/bin/Debug/net9.0/mailboxCleaner.dll",
+            "program": "${workspaceFolder}/mailboxCleaner/bin/Debug/net10.0/mailboxCleaner.dll",
             "args": [
                 "/Users/jakewatkins/temp/jakewguerillaprogrammercom-20260829081108.json"
             ],
