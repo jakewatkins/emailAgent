@@ -7,6 +7,7 @@ using Xunit;
 
 namespace emailServices.Tests
 {
+    [Trait("Category", "Live")]
     public class OutlookCreateFolderIntegrationTests : IDisposable
     {
         private readonly IConfiguration _configuration;
@@ -74,7 +75,41 @@ namespace emailServices.Tests
             // Move the email using the folder ID returned from CreateFolder
             var moved = await _outlookService.MoveEmailToFolder(email.Id, createResponse.ServiceSpecificId!);
 
-            Assert.True(moved, "MoveEmailToFolder should return true on success");
+            Assert.True(moved.Success, $"MoveEmailToFolder failed: {moved.ErrorCode} {moved.ErrorMessage}");
+        }
+
+        [Fact]
+        public async Task CreateFolder_Twice_SecondCreate_ReturnsConflict()
+        {
+            var folderName = $"DupTest-{Guid.NewGuid():N}";
+            var first = await _outlookService.CreateFolder(folderName);
+            Assert.True(first.Success, $"First CreateFolder failed: {first.ErrorCode} {first.Message}");
+
+            var second = await _outlookService.CreateFolder(folderName);
+
+            Console.WriteLine($"Second create: {second.ErrorCode} {second.Message}");
+            Assert.False(second.Success);
+            Assert.Equal(EmailOperationErrorCodes.Conflict, second.ErrorCode);
+            Assert.Contains(folderName, second.Message);
+        }
+
+        [Fact]
+        public async Task MoveEmailToFolder_WithMissingFolder_ReturnsNotFound()
+        {
+            var getResponse = await _outlookService.GetEmail(new GetEmailRequest
+            {
+                NumberOfEmails = 1,
+                Folder = EmailFolder.CreateInboxFolder(EmailService.Outlook)
+            });
+            Assert.True(getResponse.Success && getResponse.Emails.Count > 0, $"No inbox email to move: {getResponse.Message}");
+
+            var missingFolder = $"DoesNotExist-{Guid.NewGuid():N}";
+            var moved = await _outlookService.MoveEmailToFolder(getResponse.Emails[0].Id, missingFolder);
+
+            Console.WriteLine($"Move to missing folder: {moved.ErrorCode} {moved.ErrorMessage}");
+            Assert.False(moved.Success);
+            Assert.Equal(EmailOperationErrorCodes.NotFound, moved.ErrorCode);
+            Assert.Contains(missingFolder, moved.ErrorMessage);
         }
 
         public void Dispose()

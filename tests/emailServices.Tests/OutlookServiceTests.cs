@@ -7,6 +7,7 @@ using Xunit;
 
 namespace emailServices.Tests
 {
+    [Trait("Category", "Live")]
     public class OutlookServiceTests : IAsyncLifetime, IDisposable
     {
         private readonly IConfiguration _configuration;
@@ -58,7 +59,7 @@ namespace emailServices.Tests
             Assert.True(inbox.Success && inbox.Emails?.Count > 0, $"Test setup: no inbox email to move: {inbox.Message}");
 
             var moved = await _outlookService.MoveEmailToFolder(inbox.Emails![0].Id, created.ServiceSpecificId!);
-            Assert.True(moved, "Test setup: MoveEmailToFolder failed");
+            Assert.True(moved.Success, $"Test setup: MoveEmailToFolder failed: {moved.ErrorCode} {moved.ErrorMessage}");
 
             _recruitersFolder = new EmailFolder(folderName, FolderType.Custom, EmailService.Outlook, created.ServiceSpecificId);
         }

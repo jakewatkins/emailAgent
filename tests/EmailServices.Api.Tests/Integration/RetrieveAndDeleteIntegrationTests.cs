@@ -59,7 +59,7 @@ public class RetrieveAndDeleteIntegrationTests
 
         _mockEmailService
             .Setup(s => s.DeleteEmailAsync("gmail-msg-001", "Gmail", "jake.watkins@gmail.com"))
-            .ReturnsAsync(true);
+            .ReturnsAsync(EmailOperationResult.Ok());
 
         // Act - step 1: retrieve emails
         var getHttpResponse = await _client.GetAsync(
@@ -119,7 +119,7 @@ public class RetrieveAndDeleteIntegrationTests
 
         _mockEmailService
             .Setup(s => s.DeleteEmailAsync("outlook-aabbcc", "Outlook", "jake.watkins@outlook.com"))
-            .ReturnsAsync(true);
+            .ReturnsAsync(EmailOperationResult.Ok());
 
         // Act - retrieve
         var getHttpResponse = await _client.GetAsync(

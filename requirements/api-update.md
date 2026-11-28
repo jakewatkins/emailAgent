@@ -25,7 +25,7 @@ There is also a logging defect: `Program.cs` registers `AddSingleton<ILoggerFact
 - **Also in scope:** upgrading NuGet dependencies in the affected projects (R8), and bumping the library's own package version.
 - **Out of scope:**
   - **OWA:** the mailbox was migrated to Gmail. `OwaService` is left unchanged and the API keeps rejecting `service=OWA`.
-  - **`GetEmails`, `CreateFolder` and `CreateFolderResponse`:** unchanged.
+  - **`GetEmails`:** unchanged. (`CreateFolder` was added to scope as R9.)
   - **mailRouter and emailAgent:** they don't call delete/move.
 
 ## Requirements
@@ -61,6 +61,7 @@ Defined as constants in `EmailOperationErrorCodes` (same folder). The values del
 | 401 | `AuthenticationFailed` | Token missing, expired or refresh failed (e.g. Google `TokenResponseException`, MSAL `MsalUiRequiredException`); provider returned 401 |
 | 403 | `PermissionDenied` | Provider returned 403 (except rate limiting, below) |
 | 404 | `NotFound` | Email or destination folder doesn't exist; provider returned 404 |
+| 409 | `Conflict` | The folder being created already exists; provider returned 409 (added 2026-11-28 with R9) |
 | 429 | `RateLimited` | Provider returned 429, or Gmail returned 403 with reason `rateLimitExceeded` / `userRateLimitExceeded` |
 | 500 | `InternalError` | Unexpected exception in our code or infrastructure (e.g. Key Vault failure) |
 | 502 | `ProviderError` | Provider returned 5xx; network failure (`HttpRequestException`); timeout |
@@ -134,6 +135,21 @@ Exception-to-code mapping lives in one place (a small static mapper in the libra
   - Deleting the same email twice returns `NotFound` the second time, for both providers.
   - Moving to a non-existent folder returns `NotFound`, for both providers.
   - Live API end-to-end: deleting a non-existent email returns 404 with a non-empty `detail`.
+
+### R9. `CreateFolder` reports why it failed
+
+Added to scope 2026-11-28.
+
+- **`CreateFolderResponse` gains `int ErrorCode`.** It's 0 on success; on failure it's one of the R2 codes. `Message` keeps carrying the error text, so the JSON contract only gains a field.
+- **Gmail and Outlook `CreateFolder`:**
+  - An empty folder name returns `InvalidRequest` instead of throwing `ArgumentException`.
+  - Provider exceptions are mapped by the R2 mapper.
+  - A folder that already exists returns `Conflict`.
+- **Logging:** each failure is logged once, with `Operation`, `Service`, `FolderName`, `UserEmail` and `ErrorCode` (R4 levels).
+- **API:** `POST /api/v1/folders` failures return `status = ErrorCode` instead of always 500 (done with the other endpoints in plan Step 6).
+- **Tests:**
+  - Offline: Gmail empty-name validation; mapper 409 → `Conflict`.
+  - Live: creating the same folder twice returns `Conflict`, for both providers.
 
 ### R8. Dependency upgrades and .NET 10
 

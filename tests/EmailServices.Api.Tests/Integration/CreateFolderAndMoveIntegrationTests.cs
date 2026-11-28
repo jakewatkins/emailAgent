@@ -93,7 +93,12 @@ public class CreateFolderAndMoveIntegrationTests
     {
         _mockEmailService
             .Setup(s => s.CreateFolderAsync("InvalidService", It.IsAny<string>(), It.IsAny<string>()))
-            .ThrowsAsync(new ArgumentException("Invalid email service: InvalidService"));
+            .ReturnsAsync(new CreateFolderResponse
+            {
+                Success = false,
+                ErrorCode = EmailOperationErrorCodes.InvalidRequest,
+                Message = "Invalid email service: InvalidService"
+            });
 
         var response = await _client.PostAsync(
             "/api/v1/folders?service=InvalidService&userEmail=test@example.com&folderName=Test", null);
@@ -106,7 +111,7 @@ public class CreateFolderAndMoveIntegrationTests
     {
         _mockEmailService
             .Setup(s => s.MoveEmailAsync("gmail-msg-001", "Gmail", "jake.watkins@gmail.com", "Newsletters"))
-            .ReturnsAsync(true);
+            .ReturnsAsync(EmailOperationResult.Ok());
 
         var response = await _client.PutAsync(
             "/api/v1/emails/gmail-msg-001/move?service=Gmail&userEmail=jake.watkins@gmail.com&folder=Newsletters", null);
@@ -126,7 +131,7 @@ public class CreateFolderAndMoveIntegrationTests
     {
         _mockEmailService
             .Setup(s => s.MoveEmailAsync("outlook-aabbcc", "Outlook", "jake.watkins@outlook.com", "Recruiters"))
-            .ReturnsAsync(true);
+            .ReturnsAsync(EmailOperationResult.Ok());
 
         var response = await _client.PutAsync(
             "/api/v1/emails/outlook-aabbcc/move?service=Outlook&userEmail=jake.watkins@outlook.com&folder=Recruiters", null);
@@ -168,7 +173,7 @@ public class CreateFolderAndMoveIntegrationTests
 
         _mockEmailService
             .Setup(s => s.MoveEmailAsync("gmail-msg-001", "Gmail", "jake.watkins@gmail.com", "Label_99999"))
-            .ReturnsAsync(true);
+            .ReturnsAsync(EmailOperationResult.Ok());
 
         // Act — get emails
         var getResponse = await _client.GetAsync(

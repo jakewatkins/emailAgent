@@ -1,3 +1,4 @@
+using EmailAgent.Core;
 using EmailAgent.Entities;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Gmail.v1;
@@ -148,11 +149,9 @@ namespace EmailAgent.Services
         /// Deletes an email from the Gmail service
         /// </summary>
         /// <param name="email">Email entity containing the ID of the email to delete</param>
-        /// <returns>True if email was successfully deleted, false otherwise</returns>
+        /// <returns>A successful result, or a failed result whose ErrorCode is one of <see cref="EmailOperationErrorCodes"/></returns>
         /// <exception cref="ArgumentNullException">Thrown when email parameter is null</exception>
-        /// <exception cref="InvalidOperationException">Thrown when connection cannot be established</exception>
-        /// <exception cref="GoogleApiException">Thrown when Gmail service returns an error</exception>
-        public async Task<bool> DeleteEmail(Email email)
+        public async Task<EmailOperationResult> DeleteEmail(Email email)
         {
             if (email == null)
             {
@@ -160,20 +159,17 @@ namespace EmailAgent.Services
                 throw new ArgumentNullException(nameof(email), "Email parameter cannot be null");
             }
 
+            var context = $"Gmail could not delete email {email.Id}";
+
             // Validate that the email entity has a service type of Gmail
             if (email.Service != EmailService.Gmail)
-            {
-                _logger.LogWarning("Validation failure: Email ID {EmailId} has wrong service type {ServiceType}, expected Gmail",
-                    email.Id, email.Service);
-                return false;
-            }
+                return Failed("Delete", email.Id, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    $"{context}: email belongs to {email.Service}, not Gmail"));
 
             // Validate that the id value is not null or empty
             if (string.IsNullOrEmpty(email.Id))
-            {
-                _logger.LogWarning("Validation failure: Missing email ID for Gmail delete operation");
-                return false;
-            }
+                return Failed("Delete", email.Id, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    "Gmail could not delete email: email ID is required"));
 
             try
             {
@@ -187,23 +183,19 @@ namespace EmailAgent.Services
                 var deleteRequest = gmailService.Users.Messages.Delete("me", email.Id);
                 await deleteRequest.ExecuteAsync();
 
-                // If the Gmail service delete operation completes successfully return true
                 _logger.LogInformation("Successfully deleted email with ID: {EmailId}", email.Id);
-                return true;
-            }
-            catch (Google.GoogleApiException ex)
-            {
-                // If the Gmail service throws a GoogleApiException, log it and throw an exception
-                _logger.LogError(ex, "GoogleApiException occurred while deleting email ID: {EmailId}", email.Id);
-                throw;
+                return EmailOperationResult.Ok();
             }
             catch (Exception ex)
             {
-                // If the Gmail service returns any other error or exception, log the email's id and the error details and then return false
-                _logger.LogWarning(ex, "Failed to delete email ID {EmailId}. Error details: {ErrorMessage}",
-                    email.Id, ex.Message);
-                return false;
+                return Failed("Delete", email.Id, EmailOperationErrorMapper.FromException(ex, context), ex);
             }
+        }
+
+        private EmailOperationResult Failed(string operation, string? emailId, EmailOperationResult result, Exception? ex = null)
+        {
+            EmailOperationLog.Failure(_logger, operation, EmailService.Gmail, emailId, _emailAddress, result, ex);
+            return result;
         }
 
         /// <summary>
@@ -528,7 +520,8 @@ namespace EmailAgent.Services
         public async Task<CreateFolderResponse> CreateFolder(string folderName)
         {
             if (string.IsNullOrWhiteSpace(folderName))
-                throw new ArgumentException("Folder name cannot be empty", nameof(folderName));
+                return FolderFailed(folderName, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    "Gmail could not create folder: folder name is required"));
 
             try
             {
@@ -551,17 +544,34 @@ namespace EmailAgent.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error creating Gmail label {FolderName}", folderName);
-                return new CreateFolderResponse { Success = false, Message = ex.Message, Service = EmailService.Gmail };
+                return FolderFailed(folderName,
+                    EmailOperationErrorMapper.FromException(ex, $"Gmail could not create folder '{folderName}'"), ex);
             }
         }
 
-        public async Task<bool> MoveEmailToFolder(string emailId, string destinationFolder)
+        private CreateFolderResponse FolderFailed(string? folderName, EmailOperationResult result, Exception? ex = null)
         {
+            EmailOperationLog.FolderFailure(_logger, "CreateFolder", EmailService.Gmail, folderName, _emailAddress, result, ex);
+            return new CreateFolderResponse
+            {
+                Success = false,
+                Message = result.ErrorMessage,
+                ErrorCode = result.ErrorCode,
+                FolderName = folderName ?? string.Empty,
+                Service = EmailService.Gmail
+            };
+        }
+
+        public async Task<EmailOperationResult> MoveEmailToFolder(string emailId, string destinationFolder)
+        {
+            var context = $"Gmail could not move email {emailId} to folder '{destinationFolder}'";
+
             if (string.IsNullOrWhiteSpace(emailId))
-                throw new ArgumentException("Email ID cannot be empty", nameof(emailId));
+                return Failed("Move", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    $"Gmail could not move email to folder '{destinationFolder}': email ID is required"));
             if (string.IsNullOrWhiteSpace(destinationFolder))
-                throw new ArgumentException("Destination folder cannot be empty", nameof(destinationFolder));
+                return Failed("Move", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    $"Gmail could not move email {emailId}: destination folder is required"));
 
             try
             {
@@ -578,10 +588,8 @@ namespace EmailAgent.Services
                     string.Equals(l.Name, destinationFolder, StringComparison.OrdinalIgnoreCase));
 
                 if (targetLabel == null)
-                {
-                    _logger.LogWarning("Gmail label {Folder} not found for {EmailAddress}", destinationFolder, _emailAddress);
-                    return false;
-                }
+                    return Failed("Move", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.NotFound,
+                        $"{context}: folder was not found"));
 
                 var modifyRequest = new ModifyMessageRequest
                 {
@@ -593,12 +601,11 @@ namespace EmailAgent.Services
                 await gmailService.Users.Messages.Modify(modifyRequest, "me", emailId).ExecuteAsync();
 
                 _logger.LogInformation("Successfully moved email {EmailId} to label {LabelName}", emailId, targetLabel.Name);
-                return true;
+                return EmailOperationResult.Ok();
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error moving email {EmailId} to folder {Folder}", emailId, destinationFolder);
-                return false;
+                return Failed("Move", emailId, EmailOperationErrorMapper.FromException(ex, context), ex);
             }
         }
 

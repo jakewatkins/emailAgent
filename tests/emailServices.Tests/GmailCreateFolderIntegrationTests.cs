@@ -6,6 +6,7 @@ using Xunit;
 
 namespace emailServices.Tests
 {
+    [Trait("Category", "Live")]
     public class GmailCreateFolderIntegrationTests : IDisposable
     {
         private readonly ILoggerFactory _loggerFactory;
@@ -71,7 +72,40 @@ namespace emailServices.Tests
             // Move the email using the label ID returned from CreateFolder
             var moved = await _gmailService.MoveEmailToFolder(email.Id, createResponse.ServiceSpecificId!);
 
-            Assert.True(moved, "MoveEmailToFolder should return true on success");
+            Assert.True(moved.Success, $"MoveEmailToFolder failed: {moved.ErrorCode} {moved.ErrorMessage}");
+        }
+
+        [Fact]
+        public async Task CreateFolder_Twice_SecondCreate_ReturnsConflict()
+        {
+            var folderName = $"DupTest-{Guid.NewGuid():N}";
+            var first = await _gmailService.CreateFolder(folderName);
+            Assert.True(first.Success, $"First CreateFolder failed: {first.ErrorCode} {first.Message}");
+
+            var second = await _gmailService.CreateFolder(folderName);
+
+            Console.WriteLine($"Second create: {second.ErrorCode} {second.Message}");
+            Assert.False(second.Success);
+            Assert.Equal(EmailOperationErrorCodes.Conflict, second.ErrorCode);
+            Assert.Contains(folderName, second.Message);
+        }
+
+        [Fact]
+        public async Task MoveEmailToFolder_WithMissingLabel_ReturnsNotFound()
+        {
+            var getResponse = await _gmailService.GetEmail(new GetEmailRequest
+            {
+                NumberOfEmails = 1,
+                Folder = EmailFolder.CreateInboxFolder(EmailService.Gmail)
+            });
+            Assert.True(getResponse.Success && getResponse.Emails.Count > 0, $"No inbox email to move: {getResponse.Message}");
+
+            var missingLabel = $"DoesNotExist-{Guid.NewGuid():N}";
+            var moved = await _gmailService.MoveEmailToFolder(getResponse.Emails[0].Id, missingLabel);
+
+            Assert.False(moved.Success);
+            Assert.Equal(EmailOperationErrorCodes.NotFound, moved.ErrorCode);
+            Assert.Contains(missingLabel, moved.ErrorMessage);
         }
 
         public void Dispose()

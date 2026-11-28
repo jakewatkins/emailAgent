@@ -92,15 +92,15 @@ app.MapDelete("/api/v1/emails/{emailId}", async (
 
         var result = await emailService.DeleteEmailAsync(emailId, service, userEmail);
 
-        if (result)
+        if (result.Success)
         {
             return Results.Ok(new ApiResponse<object>(true, new { EmailId = emailId, Deleted = true }));
         }
 
         return Results.Problem(
-            statusCode: 500,
+            statusCode: StatusFor(result.ErrorCode),
             title: "Email deletion failed",
-            detail: $"Failed to delete email {emailId}");
+            detail: result.ErrorMessage);
     }
     catch (Exception ex)
     {
@@ -129,22 +129,15 @@ app.MapPut("/api/v1/emails/{emailId}/move", async (
 
         var result = await emailService.MoveEmailAsync(emailId, service, userEmail, folder);
 
-        if (result)
+        if (result.Success)
         {
             return Results.Ok(new ApiResponse<object>(true, new { EmailId = emailId, Moved = true, Folder = folder }));
         }
 
         return Results.Problem(
-            statusCode: 500,
+            statusCode: StatusFor(result.ErrorCode),
             title: "Email move failed",
-            detail: $"Failed to move email {emailId} to folder {folder}");
-    }
-    catch (NotImplementedException)
-    {
-        return Results.Problem(
-            statusCode: 501,
-            title: "Move operation not implemented",
-            detail: $"Move operation for {service} is not yet implemented");
+            detail: result.ErrorMessage);
     }
     catch (Exception ex)
     {
@@ -176,13 +169,9 @@ app.MapPost("/api/v1/folders", async (
             return Results.Ok(new ApiResponse<object>(true, result));
 
         return Results.Problem(
-            statusCode: 500,
+            statusCode: StatusFor(result.ErrorCode),
             title: "Folder creation failed",
             detail: result.Message);
-    }
-    catch (ArgumentException ex)
-    {
-        return Results.Problem(statusCode: 400, title: "Invalid request", detail: ex.Message);
     }
     catch (Exception ex)
     {
@@ -196,6 +185,9 @@ app.MapPost("/api/v1/folders", async (
 .WithName("CreateFolder");
 
 app.Run();
+
+// EmailOperationErrorCodes values are HTTP statuses; a failure without a code is treated as 500.
+static int StatusFor(int errorCode) => errorCode >= 400 ? errorCode : 500;
 
 // Make the implicit Program class public so integration tests can access it
 public partial class Program { }

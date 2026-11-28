@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Threading;
 using Microsoft.Graph;
 using Microsoft.Graph.Models;
+using Microsoft.Graph.Models.ODataErrors;
 using Microsoft.Graph.Me.Messages.Item.Move;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Extensions.Msal;
@@ -264,11 +265,9 @@ namespace EmailAgent.Services
         /// Deletes an email from the Outlook service
         /// </summary>
         /// <param name="email">Email entity containing the ID of the email to delete</param>
-        /// <returns>True if email was successfully deleted, false otherwise</returns>
+        /// <returns>A successful result, or a failed result whose ErrorCode is one of <see cref="EmailOperationErrorCodes"/></returns>
         /// <exception cref="ArgumentNullException">Thrown when email parameter is null</exception>
-        /// <exception cref="InvalidOperationException">Thrown when connection cannot be established</exception>
-        /// <exception cref="ServiceException">Thrown when Microsoft Graph service returns an error</exception>
-        public async Task<bool> DeleteEmail(Email email)
+        public async Task<EmailOperationResult> DeleteEmail(Email email)
         {
             if (email == null)
             {
@@ -276,20 +275,17 @@ namespace EmailAgent.Services
                 throw new ArgumentNullException(nameof(email), "Email parameter cannot be null");
             }
 
+            var context = $"Outlook could not delete email {email.Id}";
+
             // Validate that the email entity has a service type of Outlook
             if (email.Service != EmailService.Outlook)
-            {
-                _logger.LogWarning("Validation failure: Email ID {EmailId} has wrong service type {ServiceType}, expected Outlook",
-                    email.Id, email.Service);
-                return false;
-            }
+                return Failed("Delete", email.Id, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    $"{context}: email belongs to {email.Service}, not Outlook"));
 
             // Validate that the id value is not null or empty
             if (string.IsNullOrEmpty(email.Id))
-            {
-                _logger.LogWarning("Validation failure: Missing email ID for Outlook delete operation");
-                return false;
-            }
+                return Failed("Delete", email.Id, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    "Outlook could not delete email: email ID is required"));
 
             try
             {
@@ -302,23 +298,19 @@ namespace EmailAgent.Services
                 await graphClient.Me.Messages[email.Id]
                     .DeleteAsync();
 
-                // If the Microsoft Graph service delete operation completes successfully return true
                 _logger.LogInformation("Successfully deleted email with ID: {EmailId}", email.Id);
-                return true;
-            }
-            catch (ServiceException ex)
-            {
-                // If the Microsoft Graph service throws a ServiceException, log it and throw an exception
-                _logger.LogError(ex, "ServiceException occurred while deleting email ID: {EmailId}", email.Id);
-                throw;
+                return EmailOperationResult.Ok();
             }
             catch (Exception ex)
             {
-                // If the Microsoft Graph service returns any other error or exception, log the email's id and the error details and then return false
-                _logger.LogWarning(ex, "Failed to delete email ID {EmailId}. Error details: {ErrorMessage}",
-                    email.Id, ex.Message);
-                return false;
+                return Failed("Delete", email.Id, EmailOperationErrorMapper.FromException(ex, context), ex);
             }
+        }
+
+        private EmailOperationResult Failed(string operation, string? emailId, EmailOperationResult result, Exception? ex = null)
+        {
+            EmailOperationLog.Failure(_logger, operation, EmailService.Outlook, emailId, _emailAddress, result, ex);
+            return result;
         }
 
         /// <summary>
@@ -473,7 +465,8 @@ namespace EmailAgent.Services
         public async Task<CreateFolderResponse> CreateFolder(string folderName)
         {
             if (string.IsNullOrWhiteSpace(folderName))
-                throw new ArgumentException("Folder name cannot be empty", nameof(folderName));
+                return FolderFailed(folderName, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    "Outlook could not create folder: folder name is required"));
 
             try
             {
@@ -494,17 +487,34 @@ namespace EmailAgent.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error creating Outlook folder {FolderName}", folderName);
-                return new CreateFolderResponse { Success = false, Message = ex.Message, Service = EmailService.Outlook };
+                return FolderFailed(folderName,
+                    EmailOperationErrorMapper.FromException(ex, $"Outlook could not create folder '{folderName}'"), ex);
             }
         }
 
-        public async Task<bool> MoveEmailToFolder(string emailId, string destinationFolder)
+        private CreateFolderResponse FolderFailed(string? folderName, EmailOperationResult result, Exception? ex = null)
         {
+            EmailOperationLog.FolderFailure(_logger, "CreateFolder", EmailService.Outlook, folderName, _emailAddress, result, ex);
+            return new CreateFolderResponse
+            {
+                Success = false,
+                Message = result.ErrorMessage,
+                ErrorCode = result.ErrorCode,
+                FolderName = folderName ?? string.Empty,
+                Service = EmailService.Outlook
+            };
+        }
+
+        public async Task<EmailOperationResult> MoveEmailToFolder(string emailId, string destinationFolder)
+        {
+            var context = $"Outlook could not move email {emailId} to folder '{destinationFolder}'";
+
             if (string.IsNullOrWhiteSpace(emailId))
-                throw new ArgumentException("Email ID cannot be empty", nameof(emailId));
+                return Failed("Move", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    $"Outlook could not move email to folder '{destinationFolder}': email ID is required"));
             if (string.IsNullOrWhiteSpace(destinationFolder))
-                throw new ArgumentException("Destination folder cannot be empty", nameof(destinationFolder));
+                return Failed("Move", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    $"Outlook could not move email {emailId}: destination folder is required"));
 
             try
             {
@@ -526,20 +536,31 @@ namespace EmailAgent.Services
                 }
                 else
                 {
-                    // Assume the caller passed a folder ID directly
-                    folderId = destinationFolder;
+                    // Not a display name, so it should be a folder ID. Confirm it exists: otherwise Graph
+                    // rejects the move with 400 "Id is malformed" instead of saying the folder is missing.
+                    try
+                    {
+                        folderId = (await graphClient.Me.MailFolders[destinationFolder].GetAsync())?.Id;
+                    }
+                    catch (ODataError ex) when (ex.ResponseStatusCode is 400 or 404)
+                    {
+                        folderId = null;
+                    }
+
+                    if (folderId == null)
+                        return Failed("Move", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.NotFound,
+                            $"{context}: folder was not found"));
                 }
 
                 var moveBody = new MovePostRequestBody { DestinationId = folderId };
                 await graphClient.Me.Messages[emailId].Move.PostAsync(moveBody);
 
                 _logger.LogInformation("Successfully moved email {EmailId} to folder {Folder}", emailId, destinationFolder);
-                return true;
+                return EmailOperationResult.Ok();
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error moving email {EmailId} to folder {Folder}", emailId, destinationFolder);
-                return false;
+                return Failed("Move", emailId, EmailOperationErrorMapper.FromException(ex, context), ex);
             }
         }
 

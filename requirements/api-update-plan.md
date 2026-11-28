@@ -25,7 +25,7 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
   - **API publish:** Release publish (the Dockerfile's publish step) succeeds on net10.0.
 - **Deferred to Step 8:** building the Docker image, because the Docker daemon wasn't running.
 
-## Step 1: Make the offline test run safe
+## Step 1: Make the offline test run safe: DONE
 
 - Add `[Trait("Category", "Live")]` to every test class in `tests/emailServices.Tests`. All five files are live today.
 - Point the Outlook test that uses `test@outlook.com` at `RunsInCirclesScreaming@msn.com`.
@@ -33,7 +33,9 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
   - `dotnet test src/emailAgent.sln -m:1 --filter "Category!=Live" --list-tests` shows no `emailServices.Tests` tests.
   - The offline run still passes 28/28.
 
-## Step 2: Result entity, error codes and mapper (library) (R1, R2)
+## Step 2: Result entity, error codes and mapper (library) (R1, R2): DONE
+
+- The mapper lives in `Core/EmailOperationErrorMapper.cs`, not `Entities/`, because it's logic rather than data. `FromException(ex, context)` returns the failed result directly, and walks the inner-exception chain, since Gmail wraps auth failures.
 
 1. **Write tests first**, in `tests/emailServices.Tests/Unit/EmailOperationErrorMapperTests.cs`:
    - One case per R2 row, using constructed exceptions:
@@ -47,7 +49,11 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
    - Callers add the operation context to the message.
 - **Verify:** the new mapper tests pass, and the offline run is green.
 
-## Step 3: `GmailService` delete/move return results (R3, R4)
+## Step 3: `GmailService` delete/move return results (R3, R4): DONE
+
+- Offline: 39 tests in `emailServices.Tests`. Live Gmail: 5/5; the second delete returns the real Gmail 404 "Requested entity was not found."
+- `Core/EmailOperationLog.Failure` is the shared once-per-failure logger (Warning for 4xx, Error for 5xx).
+- `EmailOperationsService` bridges with `.Success` until Step 5, instead of changing its private helper types.
 
 1. **Write tests first**, in `tests/emailServices.Tests/Unit/GmailServiceValidationTests.cs`, using in-memory config with a dummy `keyvaultName`:
    - Delete with wrong service type → `InvalidRequest`.
@@ -65,7 +71,12 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
 - **Compile note:** the API calls these methods, so `EmailOperationsService`'s private helpers must also change from `bool` to `EmailOperationResult` in this step. The public interface changes in Step 5.
 - **Verify:** builds; offline green; live Gmail tests pass (`--filter "FullyQualifiedName~Gmail"`).
 
-## Step 4: `OutlookService` delete/move return results (R3, R4)
+## Step 4: `OutlookService` delete/move return results (R3, R4): DONE
+
+- Offline: 61. Live: 13/13, on two consecutive clean runs.
+- Second delete returns Graph's real 404 ("The specified object was not found in the store.").
+- **Missing folder:** the first live run showed Graph returns 400 "Id is malformed" when a missing folder name is passed through as an ID. Move now confirms the folder ID with `GET mailFolders/{id}` when the name lookup misses, and returns `NotFound` when Graph rejects it (400/404), matching Gmail.
+- **Seen once:** `CreateFolder` (out of scope) failed in the `Recruiters` test setup with an ODataError whose body couldn't be deserialized, most likely a transient Graph or throttling response. `CreateFolderResponse` doesn't carry a status code, so it can't be confirmed. Not reproduced in the two reruns.
 
 1. **Implement:** the same changes as Step 3.
    - Remove the dead `catch (ServiceException)`; `ODataError` goes through the mapper.
@@ -76,7 +87,35 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
 - **Watch for:** Graph may return a different status for a re-deleted message, because ids can change when a message moves to Deleted Items. If the live run shows that, we adjust the mapping or the test together. We don't guess.
 - **Verify:** builds; offline green; live Outlook tests pass.
 
-## Step 5: `EmailOperationsService` and interface (R5)
+## Step 4b: `CreateFolder` reports why it failed (R9): DONE
+
+- Offline: 66. Live: 15/15.
+- Real duplicate responses:
+  - Gmail: 409 "Label name exists or conflicts".
+  - Graph: 409 "A folder with the specified name already exists."
+- The API endpoint status mapping is still in Step 6.
+
+1. **Tests first:**
+   - Mapper: 409 → `Conflict` (Google and Graph).
+   - Offline: Gmail empty or whitespace name → `InvalidRequest`, logged once with `FolderName`.
+   - Live: create the same folder twice → `Conflict` (both providers).
+2. **Implement:**
+   - Add `EmailOperationErrorCodes.Conflict` and `CreateFolderResponse.ErrorCode`.
+   - Map 409 → `Conflict`.
+   - Add `EmailOperationLog.FolderFailure`.
+   - Gmail/Outlook `CreateFolder` return failure responses instead of throwing.
+- **Verify:** offline green; live green.
+
+## Step 5: `EmailOperationsService`, interface and endpoint status mapping (R5, R9): DONE
+
+- **Merged in from Step 6:** the endpoints now return `status = ErrorCode` (with a fallback to 500) and `detail = reason`. Changing the interface's return type forced the endpoint changes anyway.
+- **Provider-setup failures** (Key Vault or configuration exceptions while creating Gmail/Outlook services) are now mapped to results with a reason, instead of escaping as a generic 500.
+- **`CreateFolderAsync`** returns 400 for an invalid service instead of throwing.
+- **Removed:** the endpoints' dead `catch (NotImplementedException)` (move) and `catch (ArgumentException)` (folders).
+- **Tests:**
+  - Offline: 96 total. `ErrorResponseIntegrationTests` checks every code on all three endpoints.
+  - Live: 22 (15 library + 7 API in-process). The fake-account move test became a real-account `Live` test (Gmail 404 via `STARRED`).
+  - The service-name theory now uses the real accounts.
 
 1. **Rewrite the tests first** in `Unit/EmailOperationsServiceTests.cs`:
    - Invalid service on delete or move returns `InvalidRequest` (no throw).
@@ -89,10 +128,10 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
 3. **Update the mocks** in `RetrieveAndDeleteIntegrationTests` and `CreateFolderAndMoveIntegrationTests`: `.ReturnsAsync(EmailOperationResult.Ok())`.
 - **Verify:** builds; offline green.
 
-## Step 6: API endpoints and logger fix (R4, R5)
+## Step 6: API logging (R4). Endpoint mapping already done in Step 5
 
 1. **Write tests first**, in `Integration/ErrorResponseIntegrationTests.cs` (mocked service):
-   - A theory over each error code, for both delete and move: response status equals the code, and `detail` equals the message.
+   - A theory over each error code, for delete, move and create folder: response status equals the code, and `detail` equals the message.
    - Success bodies are unchanged.
    - In `ApiIntegrationTests`: invalid service on delete returns 400 (replaces the 500 expectation).
    - A logging test: resolve `ILoggerFactory` from the `WebApplicationFactory` services and assert it's Serilog's factory.

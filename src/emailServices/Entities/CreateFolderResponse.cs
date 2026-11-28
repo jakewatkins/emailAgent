@@ -7,4 +7,7 @@ public class CreateFolderResponse
     public string FolderName { get; set; } = string.Empty;
     public string? ServiceSpecificId { get; set; }
     public EmailService Service { get; set; }
+
+    /// <summary>0 on success; otherwise one of <see cref="EmailOperationErrorCodes"/>. Message holds the reason.</summary>
+    public int ErrorCode { get; set; }
 }
