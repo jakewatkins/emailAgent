@@ -17,7 +17,6 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_URLS=http://+:8080
-      - keyvaultName=kvGPSecrets
       - Logging__LogLevel__Default=Warning
       - Logging__LogLevel__EmailServices.Api=Information
       - Logging__LogLevel__System=Error

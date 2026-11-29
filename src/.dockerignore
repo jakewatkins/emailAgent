@@ -1,0 +1,3 @@
+# Local-only files that must never enter the image build context.
+**/appsettings.Development.json
+emailAgent/backup_tokens/
