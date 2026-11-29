@@ -178,7 +178,18 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
    - If the retry delay can't be injected, make it a constructor parameter that defaults to the current 1s.
 - **Verify:** builds; offline green, including the new project.
 
-## Step 8: Live verification (with you)
+## Step 8: Live verification (with you): DONE
+
+- **Target changed:** fairladyz was unavailable, so the deployment target is the local Docker container (`cd deploy && docker compose up -d --build`, port 5005). It authenticates to Key Vault with the service-principal credentials in `deploy/.env`, which is gitignored.
+- **Fixes found while deploying:**
+  - The .NET 10 images are Ubuntu-based, so the Dockerfile now creates its user with `groupadd`/`useradd` instead of `addgroup`/`adduser`.
+  - The dev compose file had the wrong build context, a misplaced `image:` and port 5000, and mounted an unused `settings.json`. All fixed.
+  - `LiveApiEndToEndTests` defaulted to the personal Gmail account. It now defaults to the test account `jakew@guerillaprogrammer.com`.
+- **Results:**
+  - Live library suite: 59/59.
+  - `LiveApiEndToEndTests` against the container: 2/2, including the new 404 case.
+  - mailboxCleaner: the audit file holds `errorCode`/`errorMessage` for the bad Outlook ID and the invalid service, and the missing Gmail ID counts as already deleted. The container's file log shows one JSON Warning for the 404, with `Operation`, `Service`, `EmailId`, `UserEmail` and `ErrorCode`.
+
 
 1. **Live library tests:** the full `emailServices.Tests` suite.
 2. **Deploy** the API to the dev container, then run `LiveApiEndToEndTests` with the new case: deleting a non-existent ID returns 404 with a `detail`.

@@ -7,7 +7,8 @@ namespace EmailServices.Api.Tests.Integration;
 
 /// <summary>
 /// End-to-end tests against the live deployed API.
-/// Requires the service to be running. Set EMAIL_API_BASE_URL to override the default.
+/// Requires the service to be running; the default URL matches deploy/docker-compose.yml run locally
+/// (cd deploy && docker compose up -d --build). Set EMAIL_API_BASE_URL to target another host.
 /// Example: EMAIL_API_BASE_URL=http://192.168.1.10:5005 dotnet test --filter "Category=Live"
 /// </summary>
 [Trait("Category", "Live")]
@@ -20,7 +21,7 @@ public class LiveApiEndToEndTests : IDisposable
     public LiveApiEndToEndTests()
     {
         var baseUrl = Environment.GetEnvironmentVariable("EMAIL_API_BASE_URL") ?? "http://localhost:5005";
-        _userEmail = Environment.GetEnvironmentVariable("EMAIL_API_USER") ?? "jake.watkins@gmail.com";
+        _userEmail = Environment.GetEnvironmentVariable("EMAIL_API_USER") ?? "jakew@guerillaprogrammer.com";
         _service = Environment.GetEnvironmentVariable("EMAIL_API_SERVICE") ?? "Gmail";
 
         _client = new HttpClient { BaseAddress = new Uri(baseUrl) };
@@ -70,6 +71,20 @@ public class LiveApiEndToEndTests : IDisposable
         deleteJson.RootElement.GetProperty("success").GetBoolean().Should().BeTrue(
             $"Delete response indicated failure: {deleteBody}");
         deleteJson.RootElement.GetProperty("data").GetProperty("deleted").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteNonexistentEmail_ShouldReturn404WithReason()
+    {
+        var response = await _client.DeleteAsync(
+            $"/api/v1/emails/0000000000000000?service={_service}&userEmail={_userEmail}");
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound, body);
+
+        var problem = JsonDocument.Parse(body).RootElement;
+        problem.GetProperty("status").GetInt32().Should().Be(404);
+        problem.GetProperty("detail").GetString().Should().NotBeNullOrWhiteSpace();
     }
 
     public void Dispose() => _client.Dispose();

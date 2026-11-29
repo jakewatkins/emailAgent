@@ -1,5 +1,5 @@
 # EmailServices.Api Dockerfile
-# Multi-stage build for .NET 9 Web API
+# Multi-stage build for .NET 10 Web API
 
 # Build stage
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
@@ -28,8 +28,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
 # Create non-root user and log directory
-RUN addgroup --system --gid 1001 emailapi && \
-    adduser --system --uid 1001 --ingroup emailapi emailapi && \
+# The .NET 10 images are Ubuntu-based (no Debian addgroup/adduser).
+RUN groupadd --system --gid 1001 emailapi && \
+    useradd --system --uid 1001 --gid emailapi --no-create-home emailapi && \
     apt-get update && apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir /logs
