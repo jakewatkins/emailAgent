@@ -111,11 +111,11 @@ foreach (var email in candidates)
     //Console.WriteLine($"{email.Service}: {email.Subject}");
 
     var userEmail = email.To.Count > 0 ? email.To[0] : string.Empty;
-    var deleted = await deleteClient.DeleteAsync(email.Id, email.Service, userEmail);
+    var result = await deleteClient.DeleteAsync(email.Id, email.Service, userEmail);
 
-    auditFile.RecordResult(email.Id, deleted);
+    auditFile.RecordResult(email.Id, result);
 
-    if (deleted)
+    if (result.Deleted)
     {
         successCount++;
         Console.Write('.');

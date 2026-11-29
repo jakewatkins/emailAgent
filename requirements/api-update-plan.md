@@ -153,7 +153,12 @@ Implements [api-update.md](api-update.md). Each step ends at a green checkpoint:
   - Offline green.
   - Manual: run the API locally and send `DELETE` with `service=Bogus`. The response is 400 with a `detail`, and the console shows a single JSON log entry.
 
-## Step 7: mailboxCleaner (R6)
+## Step 7: mailboxCleaner (R6): DONE
+
+- **Client:** `EmailDeleteClient.DeleteAsync` returns `DeleteResult(Deleted, ErrorCode, ErrorMessage)`. It reads the ProblemDetails `detail`, falling back to the raw body, then to the status text. It retries only network errors, timeouts, 429 and 5xx. 404 still counts as success. The retry delay is a constructor parameter (default 1s).
+- **Audit:** `AuditRecord` gains `errorCode`/`errorMessage`, omitted when null, so success records and old files are unchanged.
+- **New test project:** `tests/mailboxCleaner.Tests` (in the solution), 18 offline tests. Offline total is now 116.
+- **End-to-end (local API in Development + real accounts):** a malformed Outlook ID and an unknown service each land in the audit file with 400 and the provider's or API's reason, with no retries.
 
 1. Create `tests/mailboxCleaner.Tests` (xunit, matching the other test projects) and add it to `src/emailAgent.sln`.
 2. **Write tests first**, using a fake `HttpMessageHandler` that counts calls. Use a zero-delay retry option in tests to keep them fast:
