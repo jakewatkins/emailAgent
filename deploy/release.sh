@@ -44,10 +44,14 @@ ssh "$HOST" "grep -q '^keyvaultName=' $REMOTE_DIR/.env" || {
 }
 ssh "$HOST" "cp $REMOTE_DIR/docker-compose.yml $REMOTE_DIR/docker-compose.yml.bak 2>/dev/null || true"
 scp "$REPO_ROOT/deploy/fairladyz/docker-compose.yml" "$HOST:$REMOTE_DIR/docker-compose.yml"
-# Non-interactive SSH sessions on fairladyz don't have /usr/local/bin (docker) on PATH.
-ssh "$HOST" "export PATH=/usr/local/bin:\$PATH && cd $REMOTE_DIR && \
-    IMAGE_TAG=$TAG docker compose pull && \
-    IMAGE_TAG=$TAG docker compose up -d --remove-orphans"
+# Over SSH the macOS keychain is unavailable, so Docker Desktop's credential helper fails.
+# The image is public, so pull anonymously: use a config with no credsStore, call docker by full
+# path and keep /usr/local/bin off PATH (otherwise docker auto-detects docker-credential-osxkeychain).
+ssh "$HOST" "cd $REMOTE_DIR && mkdir -p .docker-anon && \
+    echo '{\"cliPluginsExtraDirs\":[\"/Applications/Docker.app/Contents/Resources/cli-plugins\"]}' > .docker-anon/config.json && \
+    export DOCKER_CONFIG=\$PWD/.docker-anon DOCKER_HOST=unix://\$HOME/.docker/run/docker.sock IMAGE_TAG=$TAG && \
+    /usr/local/bin/docker compose pull && \
+    /usr/local/bin/docker compose up -d --remove-orphans"
 
 step "Health check $HEALTH_URL"
 for _ in $(seq 1 30); do
