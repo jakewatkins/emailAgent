@@ -79,21 +79,32 @@ public class ApiIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
     }
 
     [Fact]
-    public async Task DeleteEmail_WithInvalidService_ShouldReturnInternalServerError()
+    public async Task DeleteEmail_WithInvalidService_ShouldReturnBadRequestWithDetail()
     {
-        // Act
         var response = await _client.DeleteAsync("/api/v1/emails/test-id?service=InvalidService&userEmail=test@test.com");
 
-        // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("Invalid email service: InvalidService");
     }
 
     [Fact]
-    public async Task MoveEmail_WithGmailService_ShouldAttemptOperation()
+    public async Task MoveEmail_WithInvalidService_ShouldReturnBadRequestWithDetail()
     {
-        // Move is now implemented — without live credentials the service returns 500
-        var response = await _client.PutAsync("/api/v1/emails/test-id/move?service=Gmail&userEmail=test@gmail.com&folder=TestFolder", null);
+        var response = await _client.PutAsync("/api/v1/emails/test-id/move?service=InvalidService&userEmail=test@test.com&folder=X", null);
 
-        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("Invalid email service: InvalidService");
+    }
+
+    [Fact]
+    [Trait("Category", "Live")] // real service, Key Vault and Gmail account, in-process
+    public async Task MoveEmail_Gmail_NonexistentEmail_ShouldReturnNotFoundWithDetail()
+    {
+        // STARRED: a system label every account has. (INBOX would be rejected with 400, because a move removes INBOX.)
+        var response = await _client.PutAsync(
+            "/api/v1/emails/0000000000000000/move?service=Gmail&userEmail=jakew@guerillaprogrammer.com&folder=STARRED", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("Gmail could not move email 0000000000000000");
     }
 }

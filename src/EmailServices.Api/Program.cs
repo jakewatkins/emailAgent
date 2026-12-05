@@ -1,15 +1,15 @@
 using EmailServices.Api.Services;
 using EmailServices.Api.DTOs;
 using Serilog;
-using Serilog.Formatting.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Configure Serilog for structured logging
+// Serilog sinks and levels come from the "Serilog" configuration section, so destinations
+// (files, New Relic, ...) can be changed without code changes.
+// preserveStaticLogger: each host gets its own logger instead of sharing the static Log.Logger
+// (which makes parallel in-process test hosts write into each other's sinks).
 builder.Host.UseSerilog((context, config) =>
-    config.WriteTo.Console(new JsonFormatter())
-          .WriteTo.File("/logs/emailapi.log", rollingInterval: RollingInterval.Day)
-          .MinimumLevel.Information());
+    config.ReadFrom.Configuration(context.Configuration), preserveStaticLogger: true);
 
 // Add services
 builder.Services.AddEndpointsApiExplorer();
@@ -21,7 +21,6 @@ builder.Services.AddHealthChecks();
 
 // Register application services
 builder.Services.AddScoped<IEmailOperationsService, EmailOperationsService>();
-builder.Services.AddSingleton<ILoggerFactory, LoggerFactory>();
 
 var app = builder.Build();
 
@@ -92,15 +91,15 @@ app.MapDelete("/api/v1/emails/{emailId}", async (
 
         var result = await emailService.DeleteEmailAsync(emailId, service, userEmail);
 
-        if (result)
+        if (result.Success)
         {
             return Results.Ok(new ApiResponse<object>(true, new { EmailId = emailId, Deleted = true }));
         }
 
         return Results.Problem(
-            statusCode: 500,
+            statusCode: StatusFor(result.ErrorCode),
             title: "Email deletion failed",
-            detail: $"Failed to delete email {emailId}");
+            detail: result.ErrorMessage);
     }
     catch (Exception ex)
     {
@@ -129,22 +128,15 @@ app.MapPut("/api/v1/emails/{emailId}/move", async (
 
         var result = await emailService.MoveEmailAsync(emailId, service, userEmail, folder);
 
-        if (result)
+        if (result.Success)
         {
             return Results.Ok(new ApiResponse<object>(true, new { EmailId = emailId, Moved = true, Folder = folder }));
         }
 
         return Results.Problem(
-            statusCode: 500,
+            statusCode: StatusFor(result.ErrorCode),
             title: "Email move failed",
-            detail: $"Failed to move email {emailId} to folder {folder}");
-    }
-    catch (NotImplementedException)
-    {
-        return Results.Problem(
-            statusCode: 501,
-            title: "Move operation not implemented",
-            detail: $"Move operation for {service} is not yet implemented");
+            detail: result.ErrorMessage);
     }
     catch (Exception ex)
     {
@@ -176,13 +168,9 @@ app.MapPost("/api/v1/folders", async (
             return Results.Ok(new ApiResponse<object>(true, result));
 
         return Results.Problem(
-            statusCode: 500,
+            statusCode: StatusFor(result.ErrorCode),
             title: "Folder creation failed",
             detail: result.Message);
-    }
-    catch (ArgumentException ex)
-    {
-        return Results.Problem(statusCode: 400, title: "Invalid request", detail: ex.Message);
     }
     catch (Exception ex)
     {
@@ -196,6 +184,9 @@ app.MapPost("/api/v1/folders", async (
 .WithName("CreateFolder");
 
 app.Run();
+
+// EmailOperationErrorCodes values are HTTP statuses; a failure without a code is treated as 500.
+static int StatusFor(int errorCode) => errorCode >= 400 ? errorCode : 500;
 
 // Make the implicit Program class public so integration tests can access it
 public partial class Program { }

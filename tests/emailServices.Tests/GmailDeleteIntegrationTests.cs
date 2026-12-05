@@ -6,6 +6,7 @@ using Xunit;
 
 namespace emailServices.Tests
 {
+    [Trait("Category", "Live")]
     public class GmailDeleteIntegrationTests : IDisposable
     {
         private readonly ILoggerFactory _loggerFactory;
@@ -53,7 +54,29 @@ namespace emailServices.Tests
             // Delete the email
             var deleted = await _gmailService.DeleteEmail(email);
 
-            Assert.True(deleted, "DeleteEmail should return true on success");
+            Assert.True(deleted.Success, $"DeleteEmail failed: {deleted.ErrorCode} {deleted.ErrorMessage}");
+        }
+
+        [Fact]
+        public async Task DeleteSameEmailTwice_SecondDelete_ReturnsNotFound()
+        {
+            var response = await _gmailService.GetEmail(new GetEmailRequest
+            {
+                NumberOfEmails = 1,
+                Folder = EmailFolder.CreateInboxFolder(EmailService.Gmail)
+            });
+            Assert.True(response.Success && response.Emails.Count > 0, $"No inbox email to delete: {response.Message}");
+            var email = response.Emails[0];
+
+            var first = await _gmailService.DeleteEmail(email);
+            Assert.True(first.Success, $"First delete failed: {first.ErrorCode} {first.ErrorMessage}");
+
+            var second = await _gmailService.DeleteEmail(email);
+
+            Assert.False(second.Success);
+            Assert.Equal(EmailOperationErrorCodes.NotFound, second.ErrorCode);
+            Assert.Contains(email.Id, second.ErrorMessage);
+            Console.WriteLine($"Second delete: {second.ErrorCode} {second.ErrorMessage}");
         }
 
         public void Dispose()

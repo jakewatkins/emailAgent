@@ -77,7 +77,7 @@ This guide covers Docker containerization for the EmailServices.Api, supporting 
 |----------|-------------|------------|--------------|
 | `ASPNETCORE_ENVIRONMENT` | Development | Production | Runtime environment |
 | `ASPNETCORE_URLS` | http://+:8080 | http://+:8080 | Binding configuration |
-| `keyvaultName` | kvGPSecrets | kvGPSecrets | Azure Key Vault name |
+| `keyvaultName` | set in `deploy/.env` | set in `.env` | Azure Key Vault name (not baked into the image) |
 
 ### Volume Mounts
 - **Development**: `./settings.json:/app/settings.json:ro`
