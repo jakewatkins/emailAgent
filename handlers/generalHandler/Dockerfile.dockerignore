@@ -1,0 +1,15 @@
+# Used instead of the root .dockerignore when building with -f handlers/generalHandler/Dockerfile.
+# Allow only the projects the image needs; everything else in the repo stays out of the build context.
+*
+!handlers/generalHandler/
+!src/emailServices/
+
+**/bin/
+**/obj/
+**/logs/
+**/*.log
+# Local-only settings (Key Vault name etc.) must never enter the image; it comes from .env at runtime.
+**/appsettings.Development.json
+**/settings.json
+**/settings.*.json
+**/.DS_Store
