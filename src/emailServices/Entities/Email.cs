@@ -20,6 +20,13 @@ public class Email
     public EmailService Service { get; set; }
 
     /// <summary>
+    /// The mailbox (account address) the email was retrieved from. Set by emailAgent when it saves emails, so
+    /// downstream handlers know which account to act on.
+    /// </summary>
+    [JsonPropertyName("mailbox")]
+    public string Mailbox { get; set; } = string.Empty;
+
+    /// <summary>
     /// The sender's email address
     /// </summary>
     [JsonPropertyName("from")]

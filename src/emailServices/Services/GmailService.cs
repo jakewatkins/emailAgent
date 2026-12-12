@@ -192,6 +192,37 @@ namespace EmailAgent.Services
             }
         }
 
+        /// <summary>
+        /// Moves an email to the Gmail Trash (recoverable for 30 days), unlike <see cref="DeleteEmail"/> which deletes permanently
+        /// </summary>
+        /// <param name="emailId">The Gmail message ID</param>
+        /// <returns>A successful result, or a failed result whose ErrorCode is one of <see cref="EmailOperationErrorCodes"/></returns>
+        public async Task<EmailOperationResult> TrashEmail(string emailId)
+        {
+            var context = $"Gmail could not trash email {emailId}";
+
+            if (string.IsNullOrEmpty(emailId))
+                return Failed("Trash", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    "Gmail could not trash email: email ID is required"));
+
+            try
+            {
+                var gmailService = await EnsureConnection();
+
+                _logger.LogInformation("Attempting to trash email with ID: {EmailId}", emailId);
+
+                await RateLimitDelay();
+                await gmailService.Users.Messages.Trash("me", emailId).ExecuteAsync();
+
+                _logger.LogInformation("Successfully trashed email with ID: {EmailId}", emailId);
+                return EmailOperationResult.Ok();
+            }
+            catch (Exception ex)
+            {
+                return Failed("Trash", emailId, EmailOperationErrorMapper.FromException(ex, context), ex);
+            }
+        }
+
         private EmailOperationResult Failed(string operation, string? emailId, EmailOperationResult result, Exception? ex = null)
         {
             EmailOperationLog.Failure(_logger, operation, EmailService.Gmail, emailId, _emailAddress, result, ex);

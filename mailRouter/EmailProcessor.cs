@@ -10,6 +10,8 @@ public class EmailProcessor
 {
     private static readonly Regex BracketAddressRegex = new(@"<([^>]+)>", RegexOptions.Compiled);
     private static readonly Regex BareAddressRegex = new(@"[\w._%+\-]+@[\w.\-]+\.[a-z]{2,}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // Matches emailAgent's output: {mailbox with '@' and '.' removed}-{yyyyMMddHHmmss}.json (see src/emailAgent/Program.cs)
+    private static readonly Regex EmailFileNameRegex = new(@"^[^.]+-\d{14}\.json$", RegexOptions.Compiled);
 
     private readonly MailRouterSettings _settings;
     private readonly AgentServicesClient _agentServices;
@@ -40,7 +42,9 @@ public class EmailProcessor
     {
         Directory.CreateDirectory(_settings.ArchiveDirectory);
 
-        var files = Directory.GetFiles(_settings.EmailDirectory, "*.json");
+        var files = Directory.GetFiles(_settings.EmailDirectory, "*.json")
+            .Where(f => EmailFileNameRegex.IsMatch(Path.GetFileName(f)))
+            .ToArray();
         _logger.LogInformation("Found {Count} email file(s) to process in {Dir}", files.Length, _settings.EmailDirectory);
 
         foreach (var file in files)

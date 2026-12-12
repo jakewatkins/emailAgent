@@ -36,6 +36,7 @@ try
         settings.LLMServiceUrl,
         settings.LLMModel,
         settings.PromptTemplate,
+        settings.Classifications,
         loggerFactory.CreateLogger<LlmClassifier>());
 
     var processor = new EmailProcessor(

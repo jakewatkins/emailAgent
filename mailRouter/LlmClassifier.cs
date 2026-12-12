@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using HtmlAgilityPack;
 using Microsoft.Extensions.Logging;
 
@@ -7,22 +8,24 @@ namespace MailRouter;
 
 public class LlmClassifier
 {
-    private static readonly HashSet<string> ValidCategories =
-        new(StringComparer.OrdinalIgnoreCase) { "spam", "shopping", "news", "personal", "recruiting", "other" };
+    private static readonly Regex WordRegex = new(@"[a-z]+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
 
     private readonly HttpClient _http;
     private readonly string _serviceUrl;
     private readonly string _model;
     private readonly string _promptTemplate;
+    private readonly HashSet<string> _classifications;
     private readonly ILogger<LlmClassifier> _logger;
 
     public LlmClassifier(HttpClient http, string serviceUrl, string model, string promptTemplate,
-        ILogger<LlmClassifier> logger)
+        IEnumerable<string> classifications, ILogger<LlmClassifier> logger)
     {
         _http = http;
         _serviceUrl = serviceUrl.TrimEnd('/');
         _model = model;
         _promptTemplate = promptTemplate;
+        _classifications = new HashSet<string>(classifications, StringComparer.OrdinalIgnoreCase);
         _logger = logger;
     }
 
@@ -33,6 +36,7 @@ public class LlmClassifier
             plainBody = plainBody[..4000];
 
         var prompt = _promptTemplate
+            .Replace("{{classifications}}", string.Join(", ", _classifications))
             .Replace("{{subject}}", subject)
             .Replace("{{body}}", plainBody);
 
@@ -47,8 +51,7 @@ public class LlmClassifier
 
             var result = await response.Content.ReadFromJsonAsync<ChatResponse>();
             var raw = result?.Choices.FirstOrDefault()?.Message.Content?.Trim() ?? string.Empty;
-            var word = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.ToLower() ?? string.Empty;
-            var category = ValidCategories.Contains(word) ? word : "other";
+            var category = ParseClassification(raw);
 
             _logger.LogDebug("LLM response raw={Raw} resolved={Category}", raw, category);
             return category;
@@ -60,6 +63,16 @@ public class LlmClassifier
         }
     }
 
+    // Takes the first word in the response that is a configured classification, so replies like
+    // "Spam.", "**spam**", "Classification: spam" or "spam\nThis email..." all resolve to "spam".
+    private string ParseClassification(string raw)
+    {
+        var match = WordRegex.Matches(raw)
+            .Select(m => m.Value.ToLowerInvariant())
+            .FirstOrDefault(_classifications.Contains);
+        return match ?? "other";
+    }
+
     private static string StripHtml(string input)
     {
         if (string.IsNullOrWhiteSpace(input) || !input.TrimStart().StartsWith('<'))
@@ -69,7 +82,19 @@ public class LlmClassifier
         {
             var doc = new HtmlDocument();
             doc.LoadHtml(input);
-            return WebUtility.HtmlDecode(doc.DocumentNode.InnerText);
+
+            // Drop non-visible content (CSS, scripts, head metadata, Outlook conditional comments) before taking the text
+            var hidden = doc.DocumentNode.SelectNodes("//head|//style|//script|//comment()");
+            if (hidden != null)
+                foreach (var node in hidden)
+                    node.Remove();
+
+            // Join text nodes with spaces so adjacent block elements don't run together
+            var textNodes = doc.DocumentNode.SelectNodes("//text()");
+            var text = textNodes == null
+                ? string.Empty
+                : WebUtility.HtmlDecode(string.Join(" ", textNodes.Select(n => n.InnerText)));
+            return WhitespaceRegex.Replace(text, " ").Trim();
         }
         catch
         {

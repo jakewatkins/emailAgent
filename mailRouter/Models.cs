@@ -10,6 +10,9 @@ public class EmailMessage
     [JsonPropertyName("service")]
     public string Service { get; set; } = string.Empty;
 
+    [JsonPropertyName("mailbox")]
+    public string Mailbox { get; set; } = string.Empty;
+
     [JsonPropertyName("from")]
     public string From { get; set; } = string.Empty;
 
@@ -43,6 +46,7 @@ public class MailRouterSettings
     public string LLMServiceUrl { get; set; } = string.Empty;
     public string LLMModel { get; set; } = string.Empty;
     public string PromptTemplate { get; set; } = string.Empty;
+    public List<string> Classifications { get; set; } = [];
     public List<RouteConfig> Routes { get; set; } = [];
 }
 

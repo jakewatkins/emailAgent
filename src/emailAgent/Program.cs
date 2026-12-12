@@ -165,6 +165,10 @@ class Program
                 logger.LogInformation("Deleted existing file: {FilePath}", filePath);
             }
 
+            // Record which mailbox each email came from so downstream handlers know which account to act on
+            foreach (var email in emails)
+                email.Mailbox = account.Mailbox;
+
             // Serialize the emails to the file using a json serializer
             var jsonOptions = new JsonSerializerOptions
             {
