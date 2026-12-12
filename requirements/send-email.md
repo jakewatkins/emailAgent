@@ -119,7 +119,7 @@ A request over the limit fails with `InvalidRequest` before anything is sent. Ca
 
 Document the send endpoint in `README-Docker.md`, and `SendEmail` in `src/emailServices/README.md`, including these limitations, so handler authors know them:
 
-- **Attachments can be lost when forwarding.** When an attachment was too large to download, its `Content` in the `Email` a handler receives is null. A forward built from that `Email` must leave the attachment out. The original is deleted after forwarding, so that attachment is lost for good. This is accepted.
+- **Attachments can be lost when forwarding.** Both readers (`GetEmail`) download attachment metadata only, so `Content` is always null in the `Email` a handler receives (found during Step 2, 2026-12-12; the spec first said only oversized attachments were null). A forward built from that `Email` can't include the attachments. The original is deleted after forwarding, so they are lost for good. This is accepted.
 - **Body format.** `Email.Body` holds HTML when the message has it and plain text otherwise, and nothing records which one it is. A handler forwarding a body sends it as-is and must choose `IsHtml` itself.
 - **Inline images aren't supported.** Images that HTML mail references by `cid:` appear broken in a forward.
 - **Size limits:** 25 MB for Gmail and 3 MB for Outlook, total attachments (S4).

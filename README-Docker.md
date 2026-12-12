@@ -63,7 +63,49 @@ This guide covers Docker containerization for the EmailServices.Api, supporting 
 
 ### Core Endpoints
 - `DELETE /api/v1/emails/{emailId}` - Delete email from specified service
-- `PUT /api/v1/emails/{emailId}/move` - Move email to folder (NotImplemented)
+- `PUT /api/v1/emails/{emailId}/move` - Move email to folder
+- `POST /api/v1/emails/send` - Send an email from a mailbox
+
+### Sending email
+
+`POST /api/v1/emails/send?service={Gmail|Outlook}&userEmail={mailbox}` sends from `userEmail`. There is one operation: a reply or forward is an ordinary send that the caller builds (e.g. subject `Fwd: ...`, the original body below the new text).
+
+Request body:
+```json
+{
+  "to": ["someone@example.com"],
+  "cc": [],
+  "bcc": [],
+  "subject": "Fwd: Your new address",
+  "body": "<p>Forwarding this to you.</p>",
+  "isHtml": true,
+  "attachments": [
+    { "name": "letter.pdf", "type": "application/pdf", "content": "<base64>" }
+  ]
+}
+```
+
+- At least one recipient across `to`, `cc` and `bcc`; every address must be valid (`a@b.com` or `Name <a@b.com>`).
+- `subject` and `body` can't both be empty. The body is sent as-is: `text/html` when `isHtml` is true, otherwise `text/plain`.
+- Attachments need `name` and base64 `content`; `type` defaults to `application/octet-stream`.
+
+Success (200):
+```json
+{ "success": true, "data": { "success": true, "errorCode": 0, "errorMessage": "", "service": "Gmail", "messageId": "18c...", "sentAt": "2026-12-12T16:00:00Z" } }
+```
+
+Failure: ProblemDetails with `status` = the error code, `title` = `Email send failed` and `detail` = the reason. 400 invalid request (including over the size limit), 401 authentication, 403 permission, 429 rate limited, 500 internal, 502 provider. A missing or unreadable body returns 400.
+
+**Limitations:**
+- **"Sent" means the provider accepted the message.** Bounces arrive later as new mail and aren't detected.
+- **Size limits** on the total decoded size of all attachments: **Gmail 25 MB, Outlook 3 MB.** Larger requests are rejected with 400 before anything is sent. To send large files, send from a Gmail mailbox.
+- **`messageId` is always null for Outlook**: Graph's sendMail returns no id.
+- **Attachments are not forwarded automatically.** The emails handlers receive carry attachment metadata only (`content` is null), so a forward built from an `Email` can't include the original attachments. If the original is deleted after forwarding, its attachments are lost. This is accepted.
+- **Body format is unknown on received mail.** `Email.body` holds HTML when the message has it, otherwise plain text, and nothing says which. A forwarding handler picks `isHtml` itself.
+- **Inline images aren't supported.** Images that HTML mail references by `cid:` appear broken in a forward.
+- **No duplicate protection.** The caller must keep track of what it already sent before retrying.
+- **Forward-then-delete:** send first, and delete the original only if the send succeeded.
+- **No authentication.** The endpoint can send mail as any configured mailbox; run the API only on the local network.
 
 ### Operational Endpoints
 - `GET /health` - Basic health check

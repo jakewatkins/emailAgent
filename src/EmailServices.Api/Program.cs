@@ -1,5 +1,7 @@
 using EmailServices.Api.Services;
 using EmailServices.Api.DTOs;
+using EmailAgent.Entities;
+using Microsoft.AspNetCore.Mvc;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -182,6 +184,42 @@ app.MapPost("/api/v1/folders", async (
     }
 })
 .WithName("CreateFolder");
+
+app.MapPost("/api/v1/emails/send", async (
+    string service,
+    string userEmail,
+    SendEmailRequest request,
+    IEmailOperationsService emailService,
+    ILogger<Program> logger) =>
+{
+    try
+    {
+        var correlationId = Guid.NewGuid().ToString();
+        logger.LogInformation("Processing send email request for {Service}/{UserEmail} with correlation {CorrelationId}",
+            service, userEmail, correlationId);
+
+        var result = await emailService.SendEmailAsync(service, userEmail, request);
+
+        if (result.Success)
+            return Results.Ok(new ApiResponse<SendEmailResult>(true, result));
+
+        return Results.Problem(
+            statusCode: StatusFor(result.ErrorCode),
+            title: "Email send failed",
+            detail: result.ErrorMessage);
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Error processing send request for {Service}/{UserEmail}", service, userEmail);
+        return Results.Problem(
+            statusCode: 500,
+            title: "Internal server error",
+            detail: "An error occurred while sending the email");
+    }
+})
+// A 25 MB attachment (the Gmail limit) is about 33 MB once base64 encoded; Kestrel's default limit is ~28.6 MB
+.WithMetadata(new RequestSizeLimitAttribute(40_000_000))
+.WithName("SendEmail");
 
 app.Run();
 

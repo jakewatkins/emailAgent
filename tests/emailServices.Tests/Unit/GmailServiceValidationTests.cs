@@ -108,6 +108,28 @@ namespace emailServices.Tests.Unit
             Assert.Equal(EmailOperationErrorCodes.InvalidRequest, entry.Properties["ErrorCode"]);
         }
 
+        [Fact]
+        public async Task SendEmail_WithInvalidRequest_ReturnsInvalidRequestAndLogsOnce()
+        {
+            var result = await _gmailService.SendEmail(new SendEmailRequest { Subject = "No recipients" });
+
+            Assert.False(result.Success);
+            Assert.Equal(EmailOperationErrorCodes.InvalidRequest, result.ErrorCode);
+            Assert.Equal(EmailService.Gmail, result.Service);
+            Assert.Null(result.SentAt);
+            Assert.Contains("recipient", result.ErrorMessage);
+
+            var entry = Assert.Single(_logger.Entries);
+            Assert.Equal(LogLevel.Warning, entry.Level);
+            Assert.Equal("Send", entry.Properties["Operation"]);
+        }
+
+        [Fact]
+        public async Task SendEmail_WithNullRequest_Throws()
+        {
+            await Assert.ThrowsAsync<ArgumentNullException>(() => _gmailService.SendEmail(null!));
+        }
+
         public void Dispose() => _gmailService.Dispose();
     }
 }

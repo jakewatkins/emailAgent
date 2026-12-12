@@ -55,3 +55,14 @@ Failure handling:
 - Log each decision with the model's reason so prompts can be tuned.
 
 First step: move mailRouter's `LlmClassifier` onto the library to prove it works before any handler depends on it.
+
+## Attachment content for forwarding (future)
+`GetEmail` in `GmailService` and `OutlookService` retrieves attachment metadata only (name, type, size), so `Content` is always null in the `Email` that handlers receive. A forwarding handler can't include the original attachments, and since the original is deleted after forwarding, they are lost. This was found while building send email (see `send-email.md`, S9).
+
+Options to weigh:
+- Download attachment content when reading, up to the existing `MaxAttachmentSize` setting. Simple, but every email gets bigger, including the ones in mailRouter's files and the archive.
+- Add an operation that fetches one email's attachments by message id, and call it only from handlers that need them, before sending. Smaller emails, but needs the original to still be in the mailbox.
+
+Related bug: the Gmail reader checks the MIME type before the filename, so an attachment of type `text/plain` is read as the plain-text body and not listed as an attachment.
+
+Send limits still apply to whatever gets forwarded: 25 MB from Gmail, 3 MB from Outlook.

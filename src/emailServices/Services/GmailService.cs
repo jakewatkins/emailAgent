@@ -641,6 +641,59 @@ namespace EmailAgent.Services
         }
 
         /// <summary>
+        /// Sends an email from this mailbox. Success means Gmail accepted the message.
+        /// </summary>
+        /// <returns>A result with Gmail's message id, or a failed result whose ErrorCode is one of <see cref="EmailOperationErrorCodes"/></returns>
+        /// <exception cref="ArgumentNullException">Thrown when request is null</exception>
+        public async Task<SendEmailResult> SendEmail(SendEmailRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            var context = $"Gmail could not send email '{request.Subject}'";
+
+            var invalid = SendEmailValidator.Validate(request, SendEmailValidator.GmailMaxAttachmentBytes);
+            if (invalid != null)
+                return SendFailed(EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest, $"{context}: {invalid}"));
+
+            try
+            {
+                var gmailService = await EnsureConnection();
+
+                using var stream = new MemoryStream();
+                await GmailMimeBuilder.Build(request, _emailAddress).WriteToAsync(stream);
+                stream.Position = 0;
+
+                // The upload endpoint accepts messages up to 35 MB; the simple send endpoint is much smaller
+                await RateLimitDelay();
+                var upload = gmailService.Users.Messages.Send(new Message(), "me", stream, "message/rfc822");
+                var progress = await upload.UploadAsync();
+
+                if (progress.Status != Google.Apis.Upload.UploadStatus.Completed)
+                {
+                    var ex = progress.Exception ?? new InvalidOperationException($"upload ended with status {progress.Status}");
+                    return SendFailed(EmailOperationErrorMapper.FromException(ex, context), ex);
+                }
+
+                var result = SendEmailResult.Ok(EmailService.Gmail, upload.ResponseBody?.Id);
+                _logger.LogInformation(
+                    "Sent email {MessageId} from {EmailAddress} to {RecipientCount} recipients with {AttachmentCount} attachments ({AttachmentBytes} bytes)",
+                    result.MessageId, _emailAddress, SendEmailValidator.RecipientCount(request),
+                    request.Attachments?.Count ?? 0, SendEmailValidator.AttachmentBytes(request));
+                return result;
+            }
+            catch (Exception ex)
+            {
+                return SendFailed(EmailOperationErrorMapper.FromException(ex, context), ex);
+            }
+        }
+
+        private SendEmailResult SendFailed(EmailOperationResult failure, Exception? ex = null)
+        {
+            EmailOperationLog.Failure(_logger, "Send", EmailService.Gmail, null, _emailAddress, failure, ex);
+            return SendEmailResult.Fail(EmailService.Gmail, failure.ErrorCode, failure.ErrorMessage);
+        }
+
+        /// <summary>
         /// Releases all resources used by the GmailService
         /// </summary>
         public void Dispose()

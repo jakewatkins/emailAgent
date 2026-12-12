@@ -100,6 +100,7 @@ Create an Azure Key Vault and add the following secrets:
 2. Configure API permissions:
    - `Mail.Read`
    - `Mail.ReadWrite`
+   - `Mail.Send`
 3. Set redirect URI: `http://localhost`
 4. Support personal accounts by using the `/consumers` endpoint
 5. Add credentials to Azure Key Vault

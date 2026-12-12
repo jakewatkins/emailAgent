@@ -86,6 +86,33 @@ public class EmailOperationsServiceTests
         create.Message.Should().Contain("keyvaultName");
     }
 
+    private static SendEmailRequest ValidSend() => new() { To = new() { "to@example.com" }, Subject = "Hi", Body = "Body" };
+
+    [Theory]
+    [InlineData("InvalidService", "Invalid email service")]
+    [InlineData("OWA", "not supported")]
+    public async Task SendEmailAsync_WithInvalidOrUnsupportedService_ReturnsInvalidRequest(string serviceName, string reason)
+    {
+        var result = await CreateOfflineService().SendEmailAsync(serviceName, "test@example.com", ValidSend());
+
+        result.Success.Should().BeFalse();
+        result.ErrorCode.Should().Be(EmailOperationErrorCodes.InvalidRequest);
+        result.ErrorMessage.Should().Contain(reason);
+    }
+
+    [Theory]
+    [InlineData("Gmail", EmailService.Gmail)]
+    [InlineData("outlook", EmailService.Outlook)]
+    public async Task SendEmailAsync_WhenProviderSetupFails_ReturnsInternalErrorWithService(string serviceName, EmailService expected)
+    {
+        var result = await CreateOfflineService().SendEmailAsync(serviceName, "test@example.com", ValidSend());
+
+        result.Success.Should().BeFalse();
+        result.ErrorCode.Should().Be(EmailOperationErrorCodes.InternalError);
+        result.ErrorMessage.Should().Contain("keyvaultName");
+        result.Service.Should().Be(expected);
+    }
+
     [Theory]
     [Trait("Category", "Live")] // real Key Vault and mailboxes
     [InlineData("gmail", "jakew@guerillaprogrammer.com", "Gmail")]

@@ -8,6 +8,7 @@ using Microsoft.Graph;
 using Microsoft.Graph.Models;
 using Microsoft.Graph.Models.ODataErrors;
 using Microsoft.Graph.Me.Messages.Item.Move;
+using Microsoft.Graph.Me.SendMail;
 using Microsoft.Identity.Client;
 using Microsoft.Identity.Client.Extensions.Msal;
 using Microsoft.Kiota.Abstractions;
@@ -85,7 +86,7 @@ namespace EmailAgent.Services
         private readonly ILogger _logger;
         private readonly string _emailAddress;
         private GraphServiceClient _graphClient = null!; // Initialized in constructor via InitializeGraphClient
-        private readonly string[] _scopes = { "Mail.Read", "Mail.ReadWrite" };
+        private readonly string[] _scopes = { "Mail.Read", "Mail.ReadWrite", "Mail.Send" };
         private bool _disposed = false;
 
         /// <summary>
@@ -562,6 +563,50 @@ namespace EmailAgent.Services
             {
                 return Failed("Move", emailId, EmailOperationErrorMapper.FromException(ex, context), ex);
             }
+        }
+
+        /// <summary>
+        /// Sends an email from this mailbox. Success means Graph accepted the message. Graph's sendMail returns
+        /// no message id, so <see cref="SendEmailResult.MessageId"/> is always null.
+        /// </summary>
+        /// <returns>A successful result, or a failed result whose ErrorCode is one of <see cref="EmailOperationErrorCodes"/></returns>
+        /// <exception cref="ArgumentNullException">Thrown when request is null</exception>
+        public async Task<SendEmailResult> SendEmail(SendEmailRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            var context = $"Outlook could not send email '{request.Subject}'";
+
+            var invalid = SendEmailValidator.Validate(request, SendEmailValidator.OutlookMaxAttachmentBytes);
+            if (invalid != null)
+                return SendFailed(EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest, $"{context}: {invalid}"));
+
+            try
+            {
+                var graphClient = await EnsureConnectionAsync();
+
+                await graphClient.Me.SendMail.PostAsync(new SendMailPostRequestBody
+                {
+                    Message = GraphMessageBuilder.Build(request),
+                    SaveToSentItems = true
+                });
+
+                _logger.LogInformation(
+                    "Sent email from {EmailAddress} to {RecipientCount} recipients with {AttachmentCount} attachments ({AttachmentBytes} bytes)",
+                    _emailAddress, SendEmailValidator.RecipientCount(request),
+                    request.Attachments?.Count ?? 0, SendEmailValidator.AttachmentBytes(request));
+                return SendEmailResult.Ok(EmailService.Outlook, messageId: null);
+            }
+            catch (Exception ex)
+            {
+                return SendFailed(EmailOperationErrorMapper.FromException(ex, context), ex);
+            }
+        }
+
+        private SendEmailResult SendFailed(EmailOperationResult failure, Exception? ex = null)
+        {
+            EmailOperationLog.Failure(_logger, "Send", EmailService.Outlook, null, _emailAddress, failure, ex);
+            return SendEmailResult.Fail(EmailService.Outlook, failure.ErrorCode, failure.ErrorMessage);
         }
 
         /// <summary>
