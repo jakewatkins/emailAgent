@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.Extensions.Logging;
 
 namespace MailRouter;
@@ -22,17 +23,15 @@ public class AgentServicesClient
             var url = $"{_baseUrl}classify?value={Uri.EscapeDataString(emailAddress)}";
             var response = await _http.GetAsync(url);
 
-            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-                return null;
-
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("AgentServices classify returned {Status} for {Address}", (int)response.StatusCode, emailAddress);
                 return null;
             }
 
-            var body = (await response.Content.ReadAsStringAsync()).Trim().Trim('"');
-            return string.IsNullOrWhiteSpace(body) ? null : body;
+            // Classify always returns 200 with { category, found }; an unknown sender has found = false
+            var result = await response.Content.ReadFromJsonAsync<ClassifyResponse>();
+            return result is { Found: true } && !string.IsNullOrWhiteSpace(result.Category) ? result.Category : null;
         }
         catch (Exception ex)
         {
@@ -58,4 +57,6 @@ public class AgentServicesClient
                 emailAddress, classification);
         }
     }
+
+    private record ClassifyResponse(string? Category, bool Found);
 }
