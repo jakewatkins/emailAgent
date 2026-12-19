@@ -37,7 +37,7 @@ If the value is not found in the listName file the API will return HTTP HRESULT 
 
 ## Authentication and security
 - the api won't have any authentication at this time.  It will be running inside a local network and not accessible from the internet or outside parties.
-- trim the listName parameter to avoid directory traversal attacks.  No dots (.) or slashes (/) allowed, just remove them, no errors.  If this results in an empty string, return an error - silly user.
+- every list or classification name (isInList's listName, and classification everywhere else) is trimmed and lowercased, and must then match `^[a-z0-9_-]+$`. Anything else, including a missing or empty name, returns 400 and nothing is read or written. This prevents directory traversal. See [agent-services-update.md](../../requirements/agent-services-update.md).
 
 ## Docker Container Setup
 The docker contain needs to have a volume called Data that the API will be able to access to get at the files.  The files will reside on the host computer.
@@ -50,6 +50,19 @@ The container will expose the web-api on port 8050
 - if listName or value are null or empty strings, return 400 Bad Request
 - if DataDirectory doesnt exist, or isnt accessible log an error and return 500 errors for every request
 - Use the HTTP GET method for isInList
+
+## Managing classifications
+Added for handlers (see [agent-services-update.md](../../requirements/agent-services-update.md)). These endpoints use status codes for success and failure; every response body is JSON with a `message`. A 400 is an invalid name, a 500 means the data directory is missing or a file operation failed (details are logged).
+- `POST /api/list/addClassification?classification={name}` creates an empty `{name}.txt`. Returns 200 `{ "message": "created" }`, or 200 `{ "message": "already exists" }` without touching an existing file.
+- `GET /api/list/getClassifications` returns 200 `{ "message": null, "classifications": [...] }`: the `.txt` file names without the extension, sorted.
+- `GET /api/list/getClassificationList?classification={name}` returns 200 `{ "message": null, "emails": [...] }`: every non-blank line, as written. A missing classification returns 404 `{ "message": "doesn't exist", "emails": [] }`.
+- `DELETE /api/list/deleteClassification?classification={name}` deletes the file. Returns 200 `{ "message": "deleted" }`, or 200 `{ "message": "doesn't exist" }`.
+
+## Matching by domain
+See [list-service-by-domain.md](../../requirements/list-service-by-domain.md).
+- Domains are kept in `domains/{classification}.txt` inside the data directory, one per line, separately from the address files. The files are edited by hand and reread on every request. Lines that aren't valid domains are skipped and logged.
+- `GET /api/list/matchDomain?domain={domain}` returns 200 `{ "message": null, "matches": [{ "domain": "amazon.com", "classification": "shopping" }] }`. An entry matches the same domain and its subdomains; the most specific entry comes first. No match returns an empty list.
+- `domain` is the part of the address after the `@`. A missing or invalid domain returns 400, and a missing data directory or a file error returns 500, both with a `message`.
 
 ## NewRelic
 - the New Relic API Key and account number will be environment variables (secrets) that are loaded as a part of the docker compose startup using an .env file
@@ -101,12 +114,9 @@ we'll call the service Digital-Valet-Services in the docker compose file
     - for the controllers, use WebApplicationFactory for a full test harness
     - each test class gets its own isolated temp directory for DataDirectory; clean it up after the test class completes
 
-### ListService.SanitizeListName tests
-- valid names pass through unchanged (e.g. "spam-email-blacklist")
-- dots are stripped (e.g. "my.list" -> "mylist")
-- forward slashes are stripped (e.g. "foo/bar" -> "foobar")
-- backslashes are stripped (e.g. "foo\bar" -> "foobar")
-- a name that becomes empty after stripping returns empty string
+### ListService.TryNormalizeName tests
+- valid names are accepted, trimmed and lowercased (e.g. " Bills " -> "bills")
+- names with dots, slashes, backslashes or spaces are rejected, as are empty and missing names
 
 ### ListService.Search tests
 - returns true when value is found (exact match)
@@ -120,7 +130,7 @@ we'll call the service Digital-Valet-Services in the docker compose file
 - returns 404 when the list file does not exist
 - returns 400 when listName is null or empty
 - returns 400 when value is null or empty
-- returns 400 when listName becomes empty after sanitization (e.g. listName="...")
+- returns 400 when listName is invalid (e.g. listName="my.list")
 
 ### HealthController.Check tests
 - returns 200 when DataDirectory exists and contains at least one file

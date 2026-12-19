@@ -66,3 +66,43 @@ Options to weigh:
 Related bug: the Gmail reader checks the MIME type before the filename, so an attachment of type `text/plain` is read as the plain-text body and not listed as an attachment.
 
 Send limits still apply to whatever gets forwarded: 25 MB from Gmail, 3 MB from Outlook.
+
+## Dynamic routes in mailRouter (future)
+mailRouter's routes (classification → handler URL) are fixed in its appsettings, along with the list of classifications the LLM picks from. Handlers will soon create classifications at runtime through agentServices (see `agent-services-update.md`). That's the start of message convoys: a handler sets up a classification so that later, related emails are routed to it. mailRouter can't act on those new classifications yet, because nothing tells it which handler they go to.
+
+Needed:
+- A place to keep routes that can change at runtime, e.g. stored with the classification in agentServices, or a separate route store that handlers write to when they create a classification.
+- mailRouter reads the routes and the classification list from there instead of appsettings, and picks up changes without a restart.
+- What happens when a classification has no route: the `default` route, as today, or hold the email?
+- Whether classifications that handlers create should also go into the LLM's list, or stay sender-list only.
+
+## Domain maintenance in agentServices (future)
+`matchDomain` reads domain files (`Data/domains/{classification}.txt`) that are edited by hand on fairladyz (see `list-service-by-domain.md`). Add endpoints to maintain them, so handlers and tools can do it too:
+- Add a domain to a classification.
+- List the domains in a classification.
+- Remove a domain from a classification.
+
+To decide: whether `deleteClassification` should also delete the classification's domain file. Today it leaves it in place.
+
+## Remove OWA
+The OWA mailbox was migrated to Gmail, so the OWA code is unused. Delete it rather than commenting it out, and clean up everything that depends on it. Static analysis also flags `OwaService` for accepting any server certificate (CA5359) and for using the obsolete `ServicePointManager` (SYSLIB0014). Its Exchange Web Services package causes NU1701 warnings, which fail the build when `CI=true`.
+
+Remove or update:
+- **`src/emailServices`:**
+  - Delete `Services/OwaService.cs` and `Examples/OwaServiceExample.cs`.
+  - Remove `OWA` from the `EmailService` enum, and the OWA cases in `Entities/EmailFolder.cs`.
+  - Remove the three `Owa*` settings and their Key Vault reads in `Core/AgentConfiguration.cs`.
+  - In `emailServices.csproj`, remove the Exchange Web Services package and the OWA mentions in the description and tags.
+- **`src/emailAgent/EmailAccountProcessor.cs`:** remove the OWA enum value and cases.
+- **`tools/emailProcessor/Models/ProcessedEmail.cs`:** remove the `owa` mapping.
+- **`tools/owaAgent`:** delete the project and remove it from `src/emailAgent.sln`.
+- **`src/EmailServices.Api`:** it has no OWA code, only a general "not supported" fallback. Once the enum value is gone, `service=OWA` is rejected as an unknown service. Check whether anything can still reach the fallback.
+- **Tests:** update the OWA cases in `EmailOperationsServiceTests.cs` and remove the OWA tests in `tests/testEmailServices`.
+- **Docs:** the root `README.md`, and the READMEs and `requirements.md` files in `src/emailServices` and `tests/testEmailServices`. Leave the finished specs in `requirements/` as history.
+
+Watch for:
+- **Saved data:** check that no saved email files or account settings still say `OWA` before removing the enum value, because they would stop loading.
+- **Library version:** removing public types is a breaking change to `EmailAgent.emailServices`. Raise the version, publish to `local-nuget-source`, and update any project that uses the package instead of a project reference.
+- **Key Vault:** delete the `owaServiceURI`, `owaPassword` and `owaEmailAddress` secrets last, after every deployed program has the new version. Older versions read them at startup and fail if one is missing.
+
+Done when a search for `owa` finds nothing in the code, both solutions build, the offline tests pass, and the NU1701, SYSLIB0014 and CA5359 warnings from OWA are gone.

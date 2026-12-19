@@ -1,6 +1,21 @@
 @AgentServices_HostAddress = http://localhost:5062
 
-GET {{AgentServices_HostAddress}}/weatherforecast/
-Accept: application/json
+GET {{AgentServices_HostAddress}}/api/list/getClassifications
+
+###
+
+POST {{AgentServices_HostAddress}}/api/list/addClassification?classification=example
+
+###
+
+GET {{AgentServices_HostAddress}}/api/list/getClassificationList?classification=example
+
+###
+
+DELETE {{AgentServices_HostAddress}}/api/list/deleteClassification?classification=example
+
+###
+
+GET {{AgentServices_HostAddress}}/api/list/matchDomain?domain=marketing.example.com
 
 ###
