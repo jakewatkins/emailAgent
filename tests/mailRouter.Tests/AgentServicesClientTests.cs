@@ -72,6 +72,60 @@ public class AgentServicesClientTests
     }
 
     [Fact]
+    public async Task ClassifyByDomain_ReturnsFirstMatch()
+    {
+        var client = Client(HttpStatusCode.OK, """
+            {"message":null,"matches":[{"domain":"mail.zapier.com","classification":"other"},{"domain":"zapier.com","classification":"news"}]}
+            """);
+
+        (await client.ClassifyByDomainAsync("a@mail.zapier.com")).Should().Be("other");
+    }
+
+    [Fact]
+    public async Task ClassifyByDomain_NoMatches_ReturnsNull()
+    {
+        var client = Client(HttpStatusCode.OK, """{"message":null,"matches":[]}""");
+
+        (await client.ClassifyByDomainAsync("a@b.com")).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "")]
+    [InlineData(HttpStatusCode.BadRequest, """{"message":"domain is missing or invalid"}""")]
+    [InlineData(HttpStatusCode.InternalServerError, """{"message":"internal error"}""")]
+    [InlineData(HttpStatusCode.OK, "not json")]
+    [InlineData(HttpStatusCode.OK, "{}")]
+    public async Task ClassifyByDomain_ErrorOrUnreadableBody_ReturnsNull(HttpStatusCode status, string body)
+    {
+        (await Client(status, body).ClassifyByDomainAsync("a@b.com")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ClassifyByDomain_SendsOnlyTheDomain()
+    {
+        var requests = new List<HttpRequestMessage>();
+        var client = Client(HttpStatusCode.OK, """{"message":null,"matches":[]}""", requests);
+
+        await client.ClassifyByDomainAsync("a+b@mail.c.com");
+
+        requests.Should().ContainSingle()
+            .Which.RequestUri!.AbsoluteUri.Should().Be("http://agentservices/api/list/matchDomain?domain=mail.c.com");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("undisclosed sender")]
+    [InlineData("a@")]
+    public async Task ClassifyByDomain_AddressWithoutDomain_ReturnsNullWithoutCallingTheService(string address)
+    {
+        var requests = new List<HttpRequestMessage>();
+
+        (await Client(HttpStatusCode.OK, "{}", requests).ClassifyByDomainAsync(address)).Should().BeNull();
+
+        requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task AddToClassification_PostsAddressAndClassification()
     {
         var requests = new List<HttpRequestMessage>();

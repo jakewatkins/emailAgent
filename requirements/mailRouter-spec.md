@@ -4,7 +4,8 @@
 mailRouter loads the email files and processes each email in the file with the following steps:
     1. Classifies the email
         First it calls agentServices ListService passing it the sender's email address (the from field will be stripped of any display name and angle brackets).  The service will return the classification or null
-        If ListService returns null, mailRouter will use an LLM to classify the email using a prompt that includes the email's subject and body.  The subject and body will be stripped of any HTML tags or other markup prior to being sent to the LLM. The LLM will return a classification which mailRouter will use for the next step.
+        If ListService returns null, mailRouter asks it again with only the sender's domain (matchDomain) and uses the first match, which is the most specific.  The sender's address is not saved, because the domain entry already covers it.
+        If neither the address nor the domain is listed, mailRouter will use an LLM to classify the email using a prompt that includes the email's subject and body.  The subject and body will be stripped of any HTML tags or other markup prior to being sent to the LLM. The LLM will return a classification which mailRouter will use for the next step.
             Except for the 'other' classification, the new classification will be saves in the ListService for future use.
     2. Using the email's classification, the mailRouter will look up the appropriate service URL to process the email
     3. mailRouter will post the entire email JSON to the service URL and log the response
@@ -22,6 +23,7 @@ Make use of Microsoft.Extensions.Logging and Serilog for logging.  Log the proce
 ## agentServices ListService
 mailRouter will use these methods of the ListService:
 Classify([FromQuery] string? value) - value is the sender's email address.  This will return the classification for the sender or null if there is no classification for that sender. This is an http get method.
+matchDomain([FromQuery] string? domain) - domain is the part of the sender's email address after the '@'.  This will return the domain entries that cover it, most specific first. This is an http get method.  See list-service-by-domain.md.
 addToClassification([FromQuery] string value, [FromQuery] string classification) - value is the sender's email address and classification is the classification to save for that sender.  This will save the classification for the sender in the ListService. This is an http post method.
 
 
@@ -90,6 +92,7 @@ mailRouter will process all `*.json` files found in `EmailDirectory`. Files are 
 ### AgentServices URL construction
 Based on the base URL `http://fairladyz.local:8050/api/list/`:
 - **Lookup**: `GET {AgentServicesUrl}classify?value={encodedEmailAddress}` — returns the classification as a plain string, or an empty/null body if not found (HTTP 200 with empty body, or HTTP 404)
+- **Domain lookup**: `GET {AgentServicesUrl}matchDomain?domain={domain}` — returns `{ "message": null, "matches": [{ "domain": "...", "classification": "..." }] }`; `matches` is empty if not found
 - **Save**: `POST {AgentServicesUrl}addToClassification?value={encodedEmailAddress}&classification={classification}` — no request body required
 
 Email addresses must be URL-encoded when used as query parameters.
@@ -103,7 +106,7 @@ Trim and lowercase the LLM response. Take only the first word if the model retur
 ### Error handling
 | Failure | Behavior |
 |---------|----------|
-| AgentServices unreachable or returns error | Log a warning, fall through to LLM classification |
+| AgentServices unreachable or returns error | Log a warning, fall through to the next step (domain lookup, then LLM classification) |
 | LLM unreachable or returns error | Log an error, classify as `other` |
 | No matching route and no `default` route | Log an error, skip the email, continue processing |
 | Downstream routing service returns non-2xx | Log the status code and response body as an error, continue to next email |

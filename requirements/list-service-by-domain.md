@@ -15,7 +15,7 @@ The classifications idea remains the same.  So Amazon would still be classified 
   - Tests and documentation.
 - **Out of scope:**
   - Endpoints to add, list or remove domains. Domain files are edited by hand for now (see [todo.md](todo.md), "Domain maintenance in agentServices").
-  - Calling `matchDomain` from mailRouter. Until that's done, domain entries don't affect how emails are routed (see Next steps).
+  - Calling `matchDomain` from mailRouter. That was done separately (see Next steps).
   - Changes to the existing endpoints. `classify` still checks complete addresses only.
   - Removing addresses that a domain entry makes redundant.
 
@@ -143,5 +143,5 @@ Add tests to `AgentServices.Tests`, against a temporary data directory as the ex
 
 ## Next steps
 
-1. **mailRouter uses `matchDomain`.** This is the next round of work, once this endpoint is deployed. The likely order is `classify` (complete address), then `matchDomain` (first match), then the LLM. That lets an address entry override its domain. A domain match would also skip the LLM, so mailRouter would stop saving a new address for each sender at that domain.
+1. **mailRouter uses `matchDomain`: done (2026-12-20).** The order is `classify` (complete address), then `matchDomain` (first match), then the LLM, so an address entry overrides its domain. A domain match skips the LLM, and the sender's address isn't saved. See [mailRouter-spec.md](mailRouter-spec.md).
 2. **Endpoints for maintaining domains** are on the to-do list.

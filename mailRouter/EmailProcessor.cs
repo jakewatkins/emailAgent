@@ -93,9 +93,15 @@ public class EmailProcessor
     {
         var senderAddress = ExtractAddress(email.From);
 
-        // Step 1: classify via AgentServices, fall back to LLM
+        // Step 1: classify via AgentServices (complete address, then domain), fall back to LLM
         var classification = await _agentServices.ClassifyAsync(senderAddress);
         var source = "ListService";
+
+        if (string.IsNullOrEmpty(classification))
+        {
+            classification = await _agentServices.ClassifyByDomainAsync(senderAddress);
+            source = "DomainList";
+        }
 
         if (string.IsNullOrEmpty(classification))
         {

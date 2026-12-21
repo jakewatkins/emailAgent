@@ -40,6 +40,35 @@ public class AgentServicesClient
         }
     }
 
+    // Returns the classification of the most specific domain entry that covers the address
+    public async Task<string?> ClassifyByDomainAsync(string emailAddress)
+    {
+        var domain = emailAddress[(emailAddress.LastIndexOf('@') + 1)..];
+        if (domain.Length == 0 || domain.Length == emailAddress.Length)
+            return null; // no domain in the address
+
+        try
+        {
+            var url = $"{_baseUrl}matchDomain?domain={Uri.EscapeDataString(domain)}";
+            var response = await _http.GetAsync(url);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("AgentServices matchDomain returned {Status} for {Domain}", (int)response.StatusCode, domain);
+                return null;
+            }
+
+            // Matches are ordered most specific first
+            var result = await response.Content.ReadFromJsonAsync<MatchDomainResponse>();
+            return result?.Matches?.FirstOrDefault()?.Classification;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "AgentServices matchDomain failed for {Domain} — falling through to LLM", domain);
+            return null;
+        }
+    }
+
     public async Task AddToClassificationAsync(string emailAddress, string classification)
     {
         try
@@ -59,4 +88,8 @@ public class AgentServicesClient
     }
 
     private record ClassifyResponse(string? Category, bool Found);
+
+    private record MatchDomainResponse(List<DomainMatch>? Matches);
+
+    private record DomainMatch(string Domain, string Classification);
 }
