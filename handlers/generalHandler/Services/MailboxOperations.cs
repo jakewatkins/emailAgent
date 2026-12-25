@@ -20,7 +20,20 @@ public class MailboxOperations : IMailboxOperations
         _logger = logger;
     }
 
-    public async Task<EmailOperationResult> TrashAsync(EmailService service, string mailbox, string emailId)
+    public Task<EmailOperationResult> TrashAsync(EmailService service, string mailbox, string emailId) =>
+        WithServiceAsync(service, mailbox,
+            gmail => gmail.TrashEmail(emailId),
+            // Graph's delete moves the message to Deleted Items rather than purging it
+            outlook => outlook.DeleteEmail(new Email { Id = emailId, Service = EmailService.Outlook }));
+
+    public Task<EmailOperationResult> SendAsync(EmailService service, string mailbox, SendEmailRequest request) =>
+        WithServiceAsync(service, mailbox,
+            async gmail => await gmail.SendEmail(request),
+            async outlook => await outlook.SendEmail(request));
+
+    private async Task<EmailOperationResult> WithServiceAsync(EmailService service, string mailbox,
+        Func<GmailService, Task<EmailOperationResult>> gmailAction,
+        Func<OutlookService, Task<EmailOperationResult>> outlookAction)
     {
         try
         {
@@ -32,14 +45,13 @@ public class MailboxOperations : IMailboxOperations
                 {
                     using var gmail = new GmailService(_configuration, keyVaultService,
                         _loggerFactory.CreateLogger<GmailService>(), mailbox);
-                    return await gmail.TrashEmail(emailId);
+                    return await gmailAction(gmail);
                 }
                 case EmailService.Outlook:
                 {
-                    // Graph's delete moves the message to Deleted Items rather than purging it
                     using var outlook = new OutlookService(new AgentConfiguration(_configuration), keyVaultService,
                         _loggerFactory.CreateLogger<OutlookService>(), mailbox);
-                    return await outlook.DeleteEmail(new Email { Id = emailId, Service = EmailService.Outlook });
+                    return await outlookAction(outlook);
                 }
                 default:
                     return EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,

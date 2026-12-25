@@ -15,27 +15,74 @@ var app = builder.Build();
 
 app.MapHealthChecks("/health");
 
-// Spam: move the email to the provider's trash (Gmail Trash / Outlook Deleted Items) so mistakes can be recovered.
-app.MapPost("/email/spam", async (Email email, IMailboxOperations mailbox, ILogger<Program> logger) =>
+// "Delete" in every handler means move to the provider's trash (Gmail Trash / Outlook Deleted Items),
+// so mistakes can be recovered.
+app.MapPost("/email/spam", (Email email, IMailboxOperations mailbox, ILogger<Program> logger) =>
+    Trash("Spam", email, mailbox, logger));
+
+// Recruiting: trash for now. This handler will grow (e.g. LLM assessment of the job).
+app.MapPost("/email/recruiting", (Email email, IMailboxOperations mailbox, ILogger<Program> logger) =>
+    Trash("Recruiting", email, mailbox, logger));
+
+// Jacob: mail meant for someone who used my address. Forward it to him, then trash it, only if the forward was sent.
+app.MapPost("/email/jacob", async (Email email, IMailboxOperations mailbox, IConfiguration config, ILogger<Program> logger) =>
 {
-    if (string.IsNullOrWhiteSpace(email.Id) || string.IsNullOrWhiteSpace(email.Mailbox))
+    if (Invalid("Jacob", email, logger) is { } invalid)
+        return invalid;
+
+    var forwardTo = config["Handlers:Jacob:ForwardTo"];
+    if (string.IsNullOrWhiteSpace(forwardTo))
     {
-        logger.LogWarning("Spam request rejected: email id and mailbox are required (id={EmailId}, mailbox={Mailbox})",
-            email.Id, email.Mailbox);
-        return Results.Problem(statusCode: 400, title: "Invalid email", detail: "Email id and mailbox are required");
+        logger.LogError("Jacob: Handlers:Jacob:ForwardTo is not set; email {EmailId} left in place", email.Id);
+        return Results.Problem(statusCode: 500, title: "Jacob handling failed", detail: "Handlers:Jacob:ForwardTo is not set");
     }
 
-    logger.LogInformation("Spam: trashing email {EmailId} from {From} in {Service}/{Mailbox}",
-        email.Id, email.From, email.Service, email.Mailbox);
+    logger.LogInformation("Jacob: forwarding email {EmailId} from {From} in {Service}/{Mailbox} to {ForwardTo}",
+        email.Id, email.From, email.Service, email.Mailbox, forwardTo);
+
+    var sent = await mailbox.SendAsync(email.Service, email.Mailbox, ForwardBuilder.Build(email, forwardTo));
+    if (!sent.Success)
+        return Results.Problem(statusCode: StatusFor(sent.ErrorCode), title: "Jacob handling failed",
+            detail: $"Forward not sent, email left in place: {sent.ErrorMessage}");
+
+    var trashed = await mailbox.TrashAsync(email.Service, email.Mailbox, email.Id);
+    if (!trashed.Success)
+    {
+        logger.LogError("Jacob: forward of {EmailId} was sent but trashing it failed: {ErrorMessage}", email.Id, trashed.ErrorMessage);
+        return Results.Problem(statusCode: StatusFor(trashed.ErrorCode), title: "Jacob handling failed",
+            detail: $"The forward was sent, but the email could not be trashed: {trashed.ErrorMessage}");
+    }
+
+    return Results.Ok(new { emailId = email.Id, action = "forwarded and trashed", forwardedTo = forwardTo });
+});
+
+app.Run();
+
+static async Task<IResult> Trash(string handler, Email email, IMailboxOperations mailbox, ILogger<Program> logger)
+{
+    if (Invalid(handler, email, logger) is { } invalid)
+        return invalid;
+
+    logger.LogInformation("{Handler}: trashing email {EmailId} from {From} in {Service}/{Mailbox}",
+        handler, email.Id, email.From, email.Service, email.Mailbox);
 
     var result = await mailbox.TrashAsync(email.Service, email.Mailbox, email.Id);
 
     return result.Success
         ? Results.Ok(new { emailId = email.Id, action = "trashed" })
-        : Results.Problem(statusCode: StatusFor(result.ErrorCode), title: "Spam handling failed", detail: result.ErrorMessage);
-});
+        : Results.Problem(statusCode: StatusFor(result.ErrorCode), title: $"{handler} handling failed", detail: result.ErrorMessage);
+}
 
-app.Run();
+// Every handler needs the email's id and mailbox to act on it
+static IResult? Invalid(string handler, Email email, ILogger<Program> logger)
+{
+    if (!string.IsNullOrWhiteSpace(email.Id) && !string.IsNullOrWhiteSpace(email.Mailbox))
+        return null;
+
+    logger.LogWarning("{Handler} request rejected: email id and mailbox are required (id={EmailId}, mailbox={Mailbox})",
+        handler, email.Id, email.Mailbox);
+    return Results.Problem(statusCode: 400, title: "Invalid email", detail: "Email id and mailbox are required");
+}
 
 // EmailOperationErrorCodes values are HTTP statuses; a failure without a code is treated as 500.
 static int StatusFor(int errorCode) => errorCode >= 400 ? errorCode : 500;
