@@ -11,9 +11,10 @@ Runs on `fairladyz.local:3003` (`localhost:3003` with `dotnet run`). Deployed by
 | `POST /email/spam` | `spam` | Move to trash |
 | `POST /email/recruiting` | `recruiting` | Move to trash (for now) |
 | `POST /email/jacob` | `jacob` | Forward to `Handlers:Jacob:ForwardTo`, then move to trash |
+| `POST /email/default` | `bills`, `personal`, `other`, and anything without a route (`news`, `shopping`, ...) | Log the classification, mailbox, sender and subject; the email stays where it is |
 
 - "Delete" always means the provider's trash (Gmail Trash, Outlook Deleted Items), so mistakes can be recovered for 30 days.
-- The email's `id` and `mailbox` are required; without them the handler returns 400 and does nothing.
+- The email's `id` and `mailbox` are required (except by `default`, which only logs); without them the handler returns 400 and does nothing.
 - Success is 200 with `{ "emailId", "action" }`. Failures are ProblemDetails whose status is the provider's error code (500 if none), with an explanatory `detail`.
 
 ### jacob

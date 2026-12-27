@@ -1,4 +1,5 @@
 using EmailAgent.Entities;
+using GeneralHandler;
 using GeneralHandler.Services;
 using Serilog;
 
@@ -54,6 +55,14 @@ app.MapPost("/email/jacob", async (Email email, IMailboxOperations mailbox, ICon
     }
 
     return Results.Ok(new { emailId = email.Id, action = "forwarded and trashed", forwardedTo = forwardTo });
+});
+
+// Default: classifications without a handler of their own. Only logs the email; the mailbox isn't touched.
+app.MapPost("/email/default", (ClassifiedEmail email, ILogger<Program> logger) =>
+{
+    logger.LogInformation("Default: {Classification} email in {Mailbox} from {From}: {Subject}",
+        email.Classification, email.Mailbox, email.From, email.Subject);
+    return Results.Ok(new { emailId = email.Id, action = "logged" });
 });
 
 app.Run();

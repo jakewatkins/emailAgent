@@ -126,6 +126,7 @@ public class EmailProcessor
         _logger.LogInformation("  dispatching to {Url}", routeUrl);
         try
         {
+            email.Classification = classification;
             var payload = JsonSerializer.Serialize(email);
             var content = new StringContent(payload, Encoding.UTF8, "application/json");
             var response = await _http.PostAsync(routeUrl, content);

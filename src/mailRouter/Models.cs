@@ -13,6 +13,10 @@ public class EmailMessage
     [JsonPropertyName("mailbox")]
     public string Mailbox { get; set; } = string.Empty;
 
+    // Set by mailRouter before dispatch so handlers know how the email was classified
+    [JsonPropertyName("classification")]
+    public string Classification { get; set; } = string.Empty;
+
     [JsonPropertyName("from")]
     public string From { get; set; } = string.Empty;
 
