@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\mailRouter\mailRouter.csproj" />
+    <ProjectReference Include="..\..\src\mailRouter\mailRouter.csproj" />
   </ItemGroup>
 
 </Project>

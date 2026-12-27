@@ -1,6 +1,6 @@
 # generalHandler
 
-Email handlers for mailRouter. mailRouter posts each email's JSON to the route for its classification (`mailRouter/appsettings.json`), and the handler acts on the mailbox the email came from, calling the emailServices library directly.
+Email handlers for mailRouter. mailRouter posts each email's JSON to the route for its classification (`src/mailRouter/appsettings.json`), and the handler acts on the mailbox the email came from, calling the emailServices library directly.
 
 Runs on `fairladyz.local:3003` (`localhost:3003` with `dotnet run`). Deployed by `deploy/release.sh`.
 
