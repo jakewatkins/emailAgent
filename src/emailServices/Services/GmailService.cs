@@ -21,6 +21,7 @@ namespace EmailAgent.Services
         private Google.Apis.Gmail.v1.GmailService? _gmailService;
         private DateTime _lastApiCall = DateTime.MinValue;
         private const int RATE_LIMIT_DELAY_MS = 100; // Minimum delay between API calls
+        private const int MAX_PAGE_SIZE = 500; // Most messages Gmail lists in one call
         private bool _disposed = false;
 
         // Cache for OAuth configuration values
@@ -125,6 +126,7 @@ namespace EmailAgent.Services
                 }
 
                 _logger.LogInformation("Successfully retrieved {EmailCount} emails", response.Emails.Count);
+                response.Count = response.Emails.Count;
                 response.Success = true;
             }
             catch (Google.Apis.Auth.OAuth2.Responses.TokenResponseException ex) when (ex.Error?.Error == "invalid_grant")
@@ -354,24 +356,33 @@ namespace EmailAgent.Services
             var queryString = GetGmailQueryFromEmailFolder(folder);
             _logger.LogDebug("Using Gmail query: {Query}", queryString);
 
-            // Get message IDs from the specified folder
+            // Get message IDs from the specified folder, newest first, a page at a time until we have enough
             var request = gmailService.Users.Messages.List("me");
             request.Q = queryString;
-            request.MaxResults = numberOfEmails;
 
-            await RateLimitDelay();
-            var response = await request.ExecuteAsync();
+            var found = new List<Message>();
+            do
+            {
+                request.MaxResults = Math.Min(numberOfEmails - found.Count, MAX_PAGE_SIZE);
 
-            if (response.Messages == null || response.Messages.Count == 0)
+                await RateLimitDelay();
+                var response = await request.ExecuteAsync();
+
+                found.AddRange(response.Messages ?? []);
+                request.PageToken = response.NextPageToken;
+            }
+            while (found.Count < numberOfEmails && !string.IsNullOrEmpty(request.PageToken));
+
+            if (found.Count == 0)
             {
                 _logger.LogInformation("No messages found in folder {FolderName}", folder.FolderName);
                 return messages;
             }
 
-            _logger.LogInformation("Found {MessageCount} messages in folder {FolderName}", response.Messages.Count, folder.FolderName);
+            _logger.LogInformation("Found {MessageCount} messages in folder {FolderName}", found.Count, folder.FolderName);
 
             // Get full message details for each message (retrieve oldest first)
-            var messageIds = response.Messages.OrderBy(m => m.Id).Take(numberOfEmails).ToList();
+            var messageIds = found.OrderBy(m => m.Id).ToList();
 
             foreach (var messageId in messageIds)
             {

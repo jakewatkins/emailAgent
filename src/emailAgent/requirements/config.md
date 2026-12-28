@@ -26,7 +26,7 @@ The existing emailServices library handles most of what is needed.  But there wi
 We'll just add this to the existing settings file:
 {
     "keyvaultName": "your-keyvault-name",
-    "RetrievalCount": 500,
+    "RetrievalCount": 1000,
     "MaxAttachmentSize": 1048576,
     "EmailAccounts" : [
         {

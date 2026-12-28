@@ -43,8 +43,12 @@ app.MapPost("/email/jacob", async (Email email, IMailboxOperations mailbox, ICon
 
     var sent = await mailbox.SendAsync(email.Service, email.Mailbox, ForwardBuilder.Build(email, forwardTo));
     if (!sent.Success)
+    {
+        logger.LogError("Jacob: email {EmailId} from {From} was not forwarded and is left in place: {ErrorCode} {ErrorMessage}",
+            email.Id, email.From, sent.ErrorCode, sent.ErrorMessage);
         return Results.Problem(statusCode: StatusFor(sent.ErrorCode), title: "Jacob handling failed",
             detail: $"Forward not sent, email left in place: {sent.ErrorMessage}");
+    }
 
     var trashed = await mailbox.TrashAsync(email.Service, email.Mailbox, email.Id);
     if (!trashed.Success)
@@ -54,6 +58,8 @@ app.MapPost("/email/jacob", async (Email email, IMailboxOperations mailbox, ICon
             detail: $"The forward was sent, but the email could not be trashed: {trashed.ErrorMessage}");
     }
 
+    logger.LogInformation("Jacob: forwarded email {EmailId} from {From} to {ForwardTo} and trashed it",
+        email.Id, email.From, forwardTo);
     return Results.Ok(new { emailId = email.Id, action = "forwarded and trashed", forwardedTo = forwardTo });
 });
 
@@ -77,9 +83,15 @@ static async Task<IResult> Trash(string handler, Email email, IMailboxOperations
 
     var result = await mailbox.TrashAsync(email.Service, email.Mailbox, email.Id);
 
-    return result.Success
-        ? Results.Ok(new { emailId = email.Id, action = "trashed" })
-        : Results.Problem(statusCode: StatusFor(result.ErrorCode), title: $"{handler} handling failed", detail: result.ErrorMessage);
+    if (!result.Success)
+    {
+        logger.LogError("{Handler}: email {EmailId} from {From} was not trashed: {ErrorCode} {ErrorMessage}",
+            handler, email.Id, email.From, result.ErrorCode, result.ErrorMessage);
+        return Results.Problem(statusCode: StatusFor(result.ErrorCode), title: $"{handler} handling failed", detail: result.ErrorMessage);
+    }
+
+    logger.LogInformation("{Handler}: trashed email {EmailId} from {From}", handler, email.Id, email.From);
+    return Results.Ok(new { emailId = email.Id, action = "trashed" });
 }
 
 // Every handler needs the email's id and mailbox to act on it
