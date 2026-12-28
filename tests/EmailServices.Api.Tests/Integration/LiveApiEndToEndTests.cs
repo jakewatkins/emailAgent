@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
 using Xunit;
@@ -85,6 +86,54 @@ public class LiveApiEndToEndTests : IDisposable
         var problem = JsonDocument.Parse(body).RootElement;
         problem.GetProperty("status").GetInt32().Should().Be(404);
         problem.GetProperty("detail").GetString().Should().NotBeNullOrWhiteSpace();
+    }
+
+    // Sends to the +test address, which a Gmail filter keeps out of the inbox (label SendTests).
+    [Theory]
+    [InlineData("Gmail", "jakew@guerillaprogrammer.com")]
+    [InlineData("Outlook", "RunsInCirclesScreaming@msn.com")]
+    public async Task SendEmail_FromEachMailbox_ShouldSucceed(string service, string userEmail)
+    {
+        var response = await _client.PostAsJsonAsync($"/api/v1/emails/send?service={service}&userEmail={userEmail}", new
+        {
+            to = new[] { "jake.watkins+test@gmail.com" },
+            subject = $"[emailAgent send test] API {service} {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}",
+            body = $"<p>Live test of <b>POST /api/v1/emails/send</b> from {service}.</p>",
+            isHtml = true,
+            attachments = new[]
+            {
+                new { name = "send-test.bin", type = "application/octet-stream", content = Convert.ToBase64String(new byte[] { 1, 2, 3 }) }
+            }
+        });
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+
+        var data = JsonDocument.Parse(body).RootElement.GetProperty("data");
+        data.GetProperty("success").GetBoolean().Should().BeTrue(body);
+        data.GetProperty("service").GetString().Should().Be(service);
+        if (service == "Gmail")
+            data.GetProperty("messageId").GetString().Should().NotBeNullOrEmpty();
+    }
+
+    // A 26 MB attachment is ~35 MB once encoded: over Kestrel's default ~28.6 MB body limit but under the endpoint's
+    // 40 MB. Getting the validator's 400 (not 413) proves the larger limit is in force. Nothing is sent.
+    [Fact]
+    public async Task SendEmail_OverGmailLimit_ReachesValidationAndReturns400()
+    {
+        var response = await _client.PostAsJsonAsync($"/api/v1/emails/send?service=Gmail&userEmail=jakew@guerillaprogrammer.com", new
+        {
+            to = new[] { "jake.watkins+test@gmail.com" },
+            subject = "[emailAgent send test] should never be sent",
+            attachments = new[]
+            {
+                new { name = "too-big.bin", type = "application/octet-stream", content = Convert.ToBase64String(new byte[26 * 1024 * 1024]) }
+            }
+        });
+
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString().Should().Contain("limit");
     }
 
     public void Dispose() => _client.Dispose();

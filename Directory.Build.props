@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <!-- How many rules are on: none | default | minimum | recommended | all -->
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+
+    <!-- Also enforce IDExxxx code-style rules at build time, not just in the IDE -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- Write all findings to a SARIF file (machine-readable, handy for reports) -->
+    <ErrorLog>$(MSBuildThisFileDirectory)artifacts/analysis/$(MSBuildProjectName).sarif,version=2.1</ErrorLog>
+
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <DocumentationFile>$(MSBuildThisFileDirectory)artifacts/docs/$(MSBuildProjectName).xml</DocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+
+  </PropertyGroup>
+
+  <!-- Fail on warnings only in CI, so local work isn't blocked -->
+  <PropertyGroup Condition="'$(CI)' == 'true'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <Target Name="CreateAnalysisFolder" BeforeTargets="CoreCompile">
+    <MakeDir Directories="$(MSBuildThisFileDirectory)artifacts/analysis" />
+  </Target>
+
+  <ItemGroup>
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)analyzers.globalconfig" />
+  </ItemGroup>
+</Project>

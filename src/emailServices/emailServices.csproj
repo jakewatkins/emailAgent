@@ -9,7 +9,7 @@
 
     <!-- NuGet Package Properties -->
     <PackageId>EmailAgent.emailServices</PackageId>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <Authors>Jake Watkins</Authors>
     <Company>Jake Watkins</Company>
     <Product>EmailAgent.emailServices</Product>
@@ -30,6 +30,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.0" />
     <PackageReference Include="Azure.Security.KeyVault.Secrets" Version="4.12.0" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
+    <PackageReference Include="MimeKit" Version="5.1.0" />
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageReference Include="Serilog.Settings.Configuration" Version="11.0.0" />

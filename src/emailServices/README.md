@@ -41,6 +41,19 @@ Enum identifying the email service:
 - `Outlook`
 - `OWA`
 
+#### `SendEmailRequest`
+An email to send. The sender is always the service's mailbox.
+- `To`, `CC`, `BCC` - Recipient addresses (at least one in total)
+- `Subject`, `Body` - Not both empty; the body is sent as-is
+- `IsHtml` - `true` sends the body as text/html, otherwise text/plain
+- `Attachments` - `EmailAttachment`s with `Name` and base64 `Content` required; `Type` defaults to application/octet-stream; `Size` is ignored
+
+#### `SendEmailResult`
+An `EmailOperationResult` (`Success`, `ErrorCode`, `ErrorMessage`) plus:
+- `Service` - Gmail or Outlook
+- `MessageId` - The provider's id for the sent message; always null for Outlook
+- `SentAt` - UTC time the provider accepted the message; null on failure
+
 ### Request/Response Pattern
 
 #### `GetEmailRequest`
@@ -55,6 +68,19 @@ Standard response object for email operations:
 - `Count` - Number of emails retrieved
 - `Emails` - Collection of retrieved emails
 - `Service` - Which service processed the request
+
+## Sending email
+
+`GmailService.SendEmail` and `OutlookService.SendEmail` send one email from the service's mailbox. Replies and forwards are ordinary sends built by the caller. Invalid requests return `InvalidRequest` (400) before anything is sent; other failures use the same `EmailOperationErrorCodes` as delete and move. Only a null request throws.
+
+Limitations:
+- **"Sent" means the provider accepted the message.** Bounces aren't detected.
+- **Size limits** on total decoded attachment size: Gmail 25 MB, Outlook 3 MB.
+- **Attachments are not forwarded automatically.** `GetEmail` retrieves attachment metadata only (`Content` is null), so a forward built from an `Email` can't include the original attachments. If the original is deleted after forwarding, its attachments are lost. This is accepted.
+- **Body format is unknown on received mail.** `Email.Body` holds HTML when available, otherwise plain text; the caller chooses `IsHtml`.
+- **Inline images (`cid:`) aren't supported** and appear broken in a forward.
+- **No duplicate protection.** Callers that retry must track what they already sent. For forward-then-delete, delete only after a successful send.
+- **Outlook needs `Mail.Send`.** After the permission is added to the app registration, sign in once interactively (not in Docker) so the token in Key Vault includes it.
 
 ## Configuration
 
@@ -123,6 +149,8 @@ var gmailService = new GmailService(agentConfiguration, logger);
 var response = await gmailService.GetEmail(request);
 ```
 
+**Sending:** `SendEmail(SendEmailRequest)` builds the message with MimeKit and sends it through the Gmail API's upload endpoint. Attachments are limited to 25 MB in total. Returns Gmail's message id. See [Sending email](#sending-email).
+
 ### OutlookService
 
 Provides Microsoft Outlook integration using Microsoft Graph API.
@@ -148,6 +176,8 @@ var keyVaultService = new KeyVaultService(configuration, keyVaultLogger);
 var outlookService = new OutlookService(agentConfiguration, keyVaultService, logger, "user@outlook.com");
 var response = await outlookService.GetEmail(request);
 ```
+
+**Sending:** `SendEmail(SendEmailRequest)` sends through Graph's `sendMail` and saves a copy to Sent Items. Attachments are limited to 3 MB in total, because Graph's sendMail request is limited to 4 MB. `MessageId` is always null. Requires the `Mail.Send` delegated permission; see [Sending email](#sending-email).
 
 ### OwaService
 

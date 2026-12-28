@@ -21,6 +21,7 @@ class EmailAccountProcessor
     private readonly KeyVaultService _keyVaultService;
     private readonly ILogger<EmailAccountProcessor> _logger;
     private readonly ILoggerFactory _loggerFactory;
+    private readonly int _retrievalCount; // Most emails to retrieve per account in one run
 
     public EmailAccountProcessor(IConfiguration configuration, KeyVaultService keyVaultService, ILoggerFactory loggerFactory)
     {
@@ -28,6 +29,7 @@ class EmailAccountProcessor
         _keyVaultService = keyVaultService ?? throw new ArgumentNullException(nameof(keyVaultService));
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
         _logger = _loggerFactory.CreateLogger<EmailAccountProcessor>();
+        _retrievalCount = _configuration.GetValue("RetrievalCount", 1000);
     }
 
     private async Task<List<Email>> GetOutlookEmails(EmailAccount account)
@@ -43,16 +45,15 @@ class EmailAccountProcessor
             var emailRequest = new GetEmailRequest
             {
                 StartIndex = 0,
-                NumberOfEmails = 500,
                 Folder = new EmailFolder("Inbox", FolderType.Inbox, EmailAgent.Entities.EmailService.Outlook)
             };
-            var emails = await outlookService.GetEmail(emailRequest);
 
             var resultEmails = new List<Email>();
             var moreEmails = true;
 
-            while (moreEmails)
+            while (moreEmails && resultEmails.Count < _retrievalCount)
             {
+                emailRequest.NumberOfEmails = Math.Min(_retrievalCount - resultEmails.Count, 500);
                 var fetchedEmails = await outlookService.GetEmail(emailRequest);
                 if (fetchedEmails.Count == 0)
                 {
@@ -86,27 +87,12 @@ class EmailAccountProcessor
             var request = new GetEmailRequest
             {
                 StartIndex = 0,
-                NumberOfEmails = 500
+                NumberOfEmails = _retrievalCount
             };
 
-            var moreEmails = true;
-            var resultEmails = new List<Email>();
-            while (moreEmails)
-            {
-                var response = await gmailService.GetEmail(request);
-                if (0 == response.Count)
-                {
-                    moreEmails = false;
-                }
-
-                if (0 != response.Emails.Count)
-                {
-                    resultEmails.AddRange(response.Emails);
-                    request.StartIndex += response.Count;
-                }
-            }
-
-            return resultEmails;
+            // GetEmail follows Gmail's pages itself
+            var response = await gmailService.GetEmail(request);
+            return response.Emails;
         }
         catch (Exception ex)
         {

@@ -11,4 +11,6 @@ public interface IEmailOperationsService
     Task<EmailOperationResult> MoveEmailAsync(string emailId, string service, string userEmail, string destinationFolder);
 
     Task<CreateFolderResponse> CreateFolderAsync(string service, string userEmail, string folderName);
+
+    Task<SendEmailResult> SendEmailAsync(string service, string userEmail, SendEmailRequest request);
 }

@@ -1,0 +1,14 @@
+services:
+  digital-valet-services:
+    image: ${DOCKER_HUB_USERNAME}/digital-valet-agentservices:${TAG:-latest}
+    ports:
+      - "8050:8050"
+    volumes:
+      - ./Data:/app/Data
+    environment:
+      - LOG_LEVEL=Information
+      - NEW_RELIC_APP_NAME=Digital-Valet-Services
+      - DataDirectory=/app/Data
+    env_file:
+      - .env
+    restart: unless-stopped

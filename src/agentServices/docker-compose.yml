@@ -1,0 +1,15 @@
+services:
+  digital-valet-services:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8050:8050"
+    volumes:
+      - ./Data:/app/Data
+    environment:
+      - LOG_LEVEL=DEBUG
+      - NEW_RELIC_APP_NAME=Digital-Valet-Services
+      - DataDirectory=/app/Data
+    env_file:
+      - .env

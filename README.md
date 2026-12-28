@@ -26,6 +26,17 @@ A .NET 8.0/9.0 multi-provider email retrieval agent that supports Gmail and Micr
 
 These are self-contained deployments with all dependencies included. See [`~/apps/EMAIL_APPS_README.md`](~/apps/EMAIL_APPS_README.md) for usage details.
 
+## 🚢 Releasing
+
+`./release.sh` builds, tests and deploys everything. It needs a clean git tree, Docker (logged in to Docker Hub) and SSH access to fairladyz.
+
+| Component | Deployed to |
+|---|---|
+| emailAgent, mailRouter | `~/apps/emailAgent`, `~/apps/mailRouter` on this Mac |
+| agentServices, EmailServices.Api, generalHandler | Docker on fairladyz (by `deploy/release.sh`) |
+
+Settings files are replaced on every release, so change them in the repo; tokens and logs are kept. Run each app from its own folder: emailAgent reads `settings.json` and `gmail_tokens/` from the current directory.
+
 ## 📋 Prerequisites
 
 - .NET 8.0 or .NET 9.0 SDK
@@ -100,6 +111,7 @@ Create an Azure Key Vault and add the following secrets:
 2. Configure API permissions:
    - `Mail.Read`
    - `Mail.ReadWrite`
+   - `Mail.Send`
 3. Set redirect URI: `http://localhost`
 4. Support personal accounts by using the `/consumers` endpoint
 5. Add credentials to Azure Key Vault

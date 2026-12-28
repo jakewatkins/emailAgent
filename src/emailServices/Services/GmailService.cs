@@ -21,6 +21,7 @@ namespace EmailAgent.Services
         private Google.Apis.Gmail.v1.GmailService? _gmailService;
         private DateTime _lastApiCall = DateTime.MinValue;
         private const int RATE_LIMIT_DELAY_MS = 100; // Minimum delay between API calls
+        private const int MAX_PAGE_SIZE = 500; // Most messages Gmail lists in one call
         private bool _disposed = false;
 
         // Cache for OAuth configuration values
@@ -125,6 +126,7 @@ namespace EmailAgent.Services
                 }
 
                 _logger.LogInformation("Successfully retrieved {EmailCount} emails", response.Emails.Count);
+                response.Count = response.Emails.Count;
                 response.Success = true;
             }
             catch (Google.Apis.Auth.OAuth2.Responses.TokenResponseException ex) when (ex.Error?.Error == "invalid_grant")
@@ -189,6 +191,37 @@ namespace EmailAgent.Services
             catch (Exception ex)
             {
                 return Failed("Delete", email.Id, EmailOperationErrorMapper.FromException(ex, context), ex);
+            }
+        }
+
+        /// <summary>
+        /// Moves an email to the Gmail Trash (recoverable for 30 days), unlike <see cref="DeleteEmail"/> which deletes permanently
+        /// </summary>
+        /// <param name="emailId">The Gmail message ID</param>
+        /// <returns>A successful result, or a failed result whose ErrorCode is one of <see cref="EmailOperationErrorCodes"/></returns>
+        public async Task<EmailOperationResult> TrashEmail(string emailId)
+        {
+            var context = $"Gmail could not trash email {emailId}";
+
+            if (string.IsNullOrEmpty(emailId))
+                return Failed("Trash", emailId, EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest,
+                    "Gmail could not trash email: email ID is required"));
+
+            try
+            {
+                var gmailService = await EnsureConnection();
+
+                _logger.LogInformation("Attempting to trash email with ID: {EmailId}", emailId);
+
+                await RateLimitDelay();
+                await gmailService.Users.Messages.Trash("me", emailId).ExecuteAsync();
+
+                _logger.LogInformation("Successfully trashed email with ID: {EmailId}", emailId);
+                return EmailOperationResult.Ok();
+            }
+            catch (Exception ex)
+            {
+                return Failed("Trash", emailId, EmailOperationErrorMapper.FromException(ex, context), ex);
             }
         }
 
@@ -323,24 +356,33 @@ namespace EmailAgent.Services
             var queryString = GetGmailQueryFromEmailFolder(folder);
             _logger.LogDebug("Using Gmail query: {Query}", queryString);
 
-            // Get message IDs from the specified folder
+            // Get message IDs from the specified folder, newest first, a page at a time until we have enough
             var request = gmailService.Users.Messages.List("me");
             request.Q = queryString;
-            request.MaxResults = numberOfEmails;
 
-            await RateLimitDelay();
-            var response = await request.ExecuteAsync();
+            var found = new List<Message>();
+            do
+            {
+                request.MaxResults = Math.Min(numberOfEmails - found.Count, MAX_PAGE_SIZE);
 
-            if (response.Messages == null || response.Messages.Count == 0)
+                await RateLimitDelay();
+                var response = await request.ExecuteAsync();
+
+                found.AddRange(response.Messages ?? []);
+                request.PageToken = response.NextPageToken;
+            }
+            while (found.Count < numberOfEmails && !string.IsNullOrEmpty(request.PageToken));
+
+            if (found.Count == 0)
             {
                 _logger.LogInformation("No messages found in folder {FolderName}", folder.FolderName);
                 return messages;
             }
 
-            _logger.LogInformation("Found {MessageCount} messages in folder {FolderName}", response.Messages.Count, folder.FolderName);
+            _logger.LogInformation("Found {MessageCount} messages in folder {FolderName}", found.Count, folder.FolderName);
 
             // Get full message details for each message (retrieve oldest first)
-            var messageIds = response.Messages.OrderBy(m => m.Id).Take(numberOfEmails).ToList();
+            var messageIds = found.OrderBy(m => m.Id).ToList();
 
             foreach (var messageId in messageIds)
             {
@@ -607,6 +649,59 @@ namespace EmailAgent.Services
             {
                 return Failed("Move", emailId, EmailOperationErrorMapper.FromException(ex, context), ex);
             }
+        }
+
+        /// <summary>
+        /// Sends an email from this mailbox. Success means Gmail accepted the message.
+        /// </summary>
+        /// <returns>A result with Gmail's message id, or a failed result whose ErrorCode is one of <see cref="EmailOperationErrorCodes"/></returns>
+        /// <exception cref="ArgumentNullException">Thrown when request is null</exception>
+        public async Task<SendEmailResult> SendEmail(SendEmailRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            var context = $"Gmail could not send email '{request.Subject}'";
+
+            var invalid = SendEmailValidator.Validate(request, SendEmailValidator.GmailMaxAttachmentBytes);
+            if (invalid != null)
+                return SendFailed(EmailOperationResult.Fail(EmailOperationErrorCodes.InvalidRequest, $"{context}: {invalid}"));
+
+            try
+            {
+                var gmailService = await EnsureConnection();
+
+                using var stream = new MemoryStream();
+                await GmailMimeBuilder.Build(request, _emailAddress).WriteToAsync(stream);
+                stream.Position = 0;
+
+                // The upload endpoint accepts messages up to 35 MB; the simple send endpoint is much smaller
+                await RateLimitDelay();
+                var upload = gmailService.Users.Messages.Send(new Message(), "me", stream, "message/rfc822");
+                var progress = await upload.UploadAsync();
+
+                if (progress.Status != Google.Apis.Upload.UploadStatus.Completed)
+                {
+                    var ex = progress.Exception ?? new InvalidOperationException($"upload ended with status {progress.Status}");
+                    return SendFailed(EmailOperationErrorMapper.FromException(ex, context), ex);
+                }
+
+                var result = SendEmailResult.Ok(EmailService.Gmail, upload.ResponseBody?.Id);
+                _logger.LogInformation(
+                    "Sent email {MessageId} from {EmailAddress} to {RecipientCount} recipients with {AttachmentCount} attachments ({AttachmentBytes} bytes)",
+                    result.MessageId, _emailAddress, SendEmailValidator.RecipientCount(request),
+                    request.Attachments?.Count ?? 0, SendEmailValidator.AttachmentBytes(request));
+                return result;
+            }
+            catch (Exception ex)
+            {
+                return SendFailed(EmailOperationErrorMapper.FromException(ex, context), ex);
+            }
+        }
+
+        private SendEmailResult SendFailed(EmailOperationResult failure, Exception? ex = null)
+        {
+            EmailOperationLog.Failure(_logger, "Send", EmailService.Gmail, null, _emailAddress, failure, ex);
+            return SendEmailResult.Fail(EmailService.Gmail, failure.ErrorCode, failure.ErrorMessage);
         }
 
         /// <summary>

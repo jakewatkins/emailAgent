@@ -104,6 +104,23 @@ public class EmailOperationsService : IEmailOperationsService
         return response;
     }
 
+    public async Task<SendEmailResult> SendEmailAsync(string service, string userEmail, SendEmailRequest request)
+    {
+        _logger.LogInformation("Attempting to send email from {Service} for user {UserEmail}", service, userEmail);
+
+        if (!TryParseService(service, "Send", userEmail, out var emailService, out var invalid))
+            return SendEmailResult.Fail(emailService, invalid.ErrorCode, invalid.ErrorMessage);
+
+        var result = await RunWithProviderAsync(emailService, userEmail, $"{emailService} could not send email",
+            gmail => gmail.SendEmail(request),
+            outlook => outlook.SendEmail(request),
+            setupFailure => SendEmailResult.Fail(emailService, setupFailure.ErrorCode, setupFailure.ErrorMessage));
+
+        _logger.LogInformation("Send from {Service} for {UserEmail}: {Outcome} {ErrorCode} {MessageId}",
+            emailService, userEmail, result.Success ? "succeeded" : "failed", result.ErrorCode, result.MessageId);
+        return result;
+    }
+
     /// <summary>
     /// Only Gmail and Outlook are routed. An unknown or unsupported service is an InvalidRequest; it is logged
     /// here because no provider is involved.
